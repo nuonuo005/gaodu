@@ -1,0 +1,10 @@
+{
+  "id": "nuo-draft-workbench",
+  "name": "稿渡",
+  "version": "0.8.1",
+  "minAppVersion": "1.11.4",
+  "description": "X-W previews and sends notes to X Articles and WeChat Official Account drafts.",
+  "author": "诺诺",
+  "authorUrl": "https://github.com/nuonuo005",
+  "isDesktopOnly": true
+}

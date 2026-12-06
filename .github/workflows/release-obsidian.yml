@@ -1,0 +1,119 @@
+# Publishes the Obsidian plugin to its dedicated distribution repo
+# (kuangjiajia/kaitox-obsidian), which is the repo submitted to the Obsidian
+# community-plugins directory.
+#
+# Trigger: push a tag like `obsidian-v0.6.2` from this monorepo. The workflow
+# builds apps/obsidian, then in the distribution repo it (1) projects a standalone,
+# buildable snapshot of the plugin — its TypeScript source plus a self-contained
+# package.json / tsconfig / manifest / versions / README / LICENSE (Obsidian rejects
+# closed-source plugins, so the submitted repo must carry buildable source, not just a
+# manifest) and (2) creates a GitHub Release whose tag is the BARE version (`0.6.2`, no
+# prefix — Obsidian requires tag == manifest.version) with main.js / manifest.json /
+# styles.css attached as binary assets.
+#
+# IMPORTANT: publish @kaitox/x-article to npm FIRST (`npm run release`). The projected
+# repo pins the plugin's dependency ranges, and reviewers build it against npm — an
+# unpublished dependency version would make the distribution repo un-buildable.
+#
+# Requires repo secret OBSIDIAN_RELEASE_TOKEN: a PAT with contents:write on the
+# distribution repo (fine-grained token scoped to kaitox-obsidian, or a classic
+# token with `repo`). Without it the release job is skipped rather than failing —
+# `npm run release:direct` does the same sync + release locally with the
+# maintainer's own gh auth. If that already created the bare-version release, the
+# release step leaves it as is.
+name: Release Obsidian plugin
+
+on:
+  push:
+    tags:
+      - 'obsidian-v*'
+
+env:
+  RELEASE_REPO: kuangjiajia/kaitox-obsidian
+
+jobs:
+  # Secrets can't be read in a job-level `if`, so a tiny job reports whether the
+  # token is configured and the release job keys off its output.
+  check-token:
+    if: github.repository == 'kuangjiajia/kaitox-toolkit'
+    runs-on: ubuntu-latest
+    outputs:
+      has_token: ${{ steps.check.outputs.has_token }}
+    steps:
+      - id: check
+        env:
+          OBSIDIAN_RELEASE_TOKEN: ${{ secrets.OBSIDIAN_RELEASE_TOKEN }}
+        run: |
+          if [ -n "${OBSIDIAN_RELEASE_TOKEN:-}" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "OBSIDIAN_RELEASE_TOKEN is not configured; skipping (use npm run release:direct)."
+          fi
+
+  release:
+    needs: check-token
+    if: needs.check-token.outputs.has_token == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build:obsidian
+
+      - name: Resolve version and sanity-check tag
+        id: v
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./apps/obsidian/dist/manifest.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#obsidian-v}"
+          if [ "$VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::tag ($TAG_VERSION) does not match manifest version ($VERSION)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Sync plugin source into the distribution repo
+        env:
+          GH_TOKEN: ${{ secrets.OBSIDIAN_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${RELEASE_REPO}.git" release-repo
+          # Project a standalone, buildable snapshot of apps/obsidian into the repo.
+          # This is what makes the submitted repo genuine open source: source files +
+          # a self-contained package.json/tsconfig, not just a manifest + release asset.
+          node apps/obsidian/scripts/make-release-repo.mjs "$PWD/release-repo"
+          cd release-repo
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "distribution repo already up to date — nothing to commit"
+          else
+            git commit -m "chore: sync plugin ${{ steps.v.outputs.version }} from monorepo"
+            git push
+          fi
+
+      - name: Create release with plugin assets
+        env:
+          GH_TOKEN: ${{ secrets.OBSIDIAN_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.v.outputs.version }}"
+          if gh release view "$VERSION" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "release $VERSION already exists in $RELEASE_REPO (likely from release:direct); leaving it as is"
+            exit 0
+          fi
+          gh release create "$VERSION" \
+            apps/obsidian/dist/main.js \
+            apps/obsidian/dist/manifest.json \
+            apps/obsidian/dist/styles.css \
+            --repo "$RELEASE_REPO" \
+            --title "$VERSION" \
+            --notes "Kaitox Obsidian plugin $VERSION"

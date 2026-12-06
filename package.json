@@ -1,0 +1,32 @@
+{
+  "name": "kaitox",
+  "version": "0.3.0",
+  "description": "Kaitox — a personal toolkit: CLI, Obsidian plugin, Chrome extension, and agent skills. First feature: publish local Markdown as X (Twitter) Article drafts.",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @kaitox/relay-protocol && npm run build -w @kaitox/x-article && npm run build -w @kaitox/relay && npm run build -w @kaitox/cli",
+    "build:extension": "npm run build -w @kaitox/extension",
+    "build:obsidian": "npm run build -w @kaitox/obsidian",
+    "typecheck": "npm run typecheck -w @kaitox/relay-protocol && npm run typecheck -w @kaitox/x-article && npm run typecheck -w @kaitox/relay && npm run typecheck -w @kaitox/cli",
+    "test": "npm test -w @kaitox/relay-protocol && npm test -w @kaitox/x-article && npm test -w @kaitox/obsidian",
+    "test:integration": "npm run build && node test/integration.mjs",
+    "test:protocol": "npm run build && node test/relay-protocol.smoke.mjs",
+    "test:all": "npm run build && npm test && node test/integration.mjs && node test/relay-protocol.smoke.mjs",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "package:preview": "npm run build:obsidian && npm run build:extension && node scripts/package-preview.mjs",
+    "release": "node scripts/require-upstream-release.mjs && npm run build && npm run test:all && changeset publish",
+    "release:direct": "node scripts/require-upstream-release.mjs && node scripts/release-direct.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.31.0",
+    "@types/node": "^20.11.0",
+    "esbuild": "^0.20.0",
+    "typescript": "^5.4.0"
+  }
+}

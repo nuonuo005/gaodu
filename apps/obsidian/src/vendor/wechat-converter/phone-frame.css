@@ -1,0 +1,176 @@
+/* Phone chrome adapted from Wechat Converter styles/preview.css (DavidLam, MIT).
+   Source: 33d8ff21ee1aecccd728411721f1f1535234a1e9. The MIT text ships with the plugin. */
+
+.kx-wechat-canvas.is-phone {
+  box-sizing: border-box;
+  align-items: center;
+  padding: clamp(10px, 2.5vh, 24px) clamp(8px, 2cqw, 16px);
+  background: #f3f3f5;
+}
+.theme-dark .kx-wechat-canvas.is-phone {
+  background: #222224;
+}
+.kx-wechat-page.is-phone {
+  width: 100%;
+  max-width: 356px;
+  max-height: 756px;
+  height: 100%;
+  min-height: 0;
+  border: 8px solid #1d1d1f;
+  border-radius: clamp(34px, 13cqw, 52px);
+  box-shadow: 0 20px 39px -12px #0005;
+}
+.theme-dark .kx-wechat-page.is-phone {
+  box-shadow: 0 0 0 1px #fff2, 0 20px 39px -12px #000b;
+}
+.kx-phone-status-bar,
+.kx-phone-navigation,
+.kx-phone-home {
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: #fff;
+  color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+}
+.kx-phone-status-bar {
+  height: 28px;
+  justify-content: space-between;
+  position: relative;
+  padding: 0 clamp(14px, 6cqw, 26px);
+}
+.kx-phone-time {
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 650;
+  letter-spacing: -.2px;
+}
+.kx-phone-island {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  transform: translateX(-50%);
+  width: min(23%, 66px);
+  height: 16px;
+  border-radius: 20px;
+  background: #000;
+}
+.kx-phone-status-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.kx-phone-signal {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+.kx-phone-signal span {
+  width: 2px;
+  background: currentColor;
+  border-radius: .5px;
+}
+.kx-phone-signal span:nth-child(1) { height: 3px; }
+.kx-phone-signal span:nth-child(2) { height: 5px; }
+.kx-phone-signal span:nth-child(3) { height: 7px; }
+.kx-phone-signal span:nth-child(4) { height: 9.5px; }
+.kx-phone-wifi {
+  display: block;
+  flex: none;
+}
+.kx-phone-battery {
+  box-sizing: border-box;
+  width: 13px;
+  height: 9px;
+  padding: 1px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  position: relative;
+}
+.kx-phone-battery::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 2px;
+  width: 1px;
+  height: 3px;
+  border-radius: 0 1px 1px 0;
+  background: currentColor;
+}
+.kx-phone-battery-level {
+  display: block;
+  width: 80%;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+}
+.kx-phone-navigation {
+  position: relative;
+  height: 36px;
+  justify-content: center;
+  border-bottom: 1px solid #0000000d;
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1;
+}
+.kx-phone-capsule {
+  position: absolute;
+  right: 14px;
+  height: 22px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid #0002;
+  border-radius: 12px;
+  background: #00000004;
+  color: #000a;
+}
+.kx-phone-capsule-dots {
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+.kx-phone-capsule-divider {
+  width: 1px;
+  height: 10px;
+  background: #0002;
+}
+.kx-phone-capsule-circle {
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  display: grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.kx-phone-capsule-circle::after {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.kx-phone-home {
+  height: 24px;
+  justify-content: center;
+}
+.kx-phone-home::after {
+  content: "";
+  width: min(36%, 110px);
+  height: 4px;
+  border-radius: 100px;
+  background: #0000002c;
+}
+.kx-wechat-page.is-phone .kx-wechat-article {
+  padding: 0 clamp(6px, 2cqw, 12px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.kx-wechat-page.is-phone .kx-wechat-reading {
+  padding: 20px clamp(10px, 3cqw, 18px) 24px;
+}

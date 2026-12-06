@@ -1,0 +1,23 @@
+{
+  "name": "@kaitox/obsidian",
+  "version": "0.8.1",
+  "description": "X-W for Obsidian. Preview and send notes to X Articles or WeChat Official Account drafts.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "npm run build --prefix ../.. && node esbuild.mjs",
+    "build:only": "node esbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node test/wechat-drafts.mjs"
+  },
+  "dependencies": {
+    "@kaitox/relay-protocol": "^0.5.3",
+    "@kaitox/x-article": "^0.6.2",
+    "marked": "^18.0.5",
+    "mathjax-full": "3.2.2",
+    "mermaid": "^11.16.0"
+  },
+  "devDependencies": {
+    "obsidian": "^1.4.11"
+  }
+}

@@ -1,0 +1,96 @@
+name: Release Gaodu Packages
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+*'
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. 0.8.1; defaults to apps/obsidian manifest version)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build, typecheck, and run tests
+        run: |
+          npm run build
+          npm run typecheck
+          npm run typecheck -w @kaitox/obsidian
+          npm test
+
+      - name: Build and package Obsidian plugin & Chrome extension
+        run: npm run package:preview
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./apps/obsidian/dist/manifest.json').version")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${VERSION}"
+          fi
+
+          OBSIDIAN_ZIP="dist/preview/gaodu-obsidian-${VERSION}.zip"
+          BROWSER_ZIP="dist/preview/gaodu-browser-${VERSION}.zip"
+          test -f "$OBSIDIAN_ZIP"
+          test -f "$BROWSER_ZIP"
+
+          cat > /tmp/release-notes.md <<EOF
+          ## 稿渡 · X-W v${VERSION}
+
+          ### 下载与安装（中文）
+          1. **Obsidian 插件**：下载 \`gaodu-obsidian-${VERSION}.zip\`，解压出 \`nuo-draft-workbench\` 文件夹放到 \`<你的仓库>/.obsidian/plugins/\` 下，重启或重载 Obsidian 后在「第三方插件」中启用 **稿渡**。
+             - 升级已有版本时请保留原有的 \`data.json\`，配置与模板不会丢失。
+             - 本 Release 同时附带 \`main.js\` / \`manifest.json\` / \`styles.css\`，支持通过 Obsidian **BRAT** 插件直接填本仓库地址安装。
+          2. **Chrome 浏览器扩展（发 X 长文需要）**：下载 \`gaodu-browser-${VERSION}.zip\` 并解压，打开 \`chrome://extensions\` 开启「开发者模式」→ 点击「加载已解压的扩展程序」选择解压目录。
+
+          ---
+
+          ### Download & Install (English)
+          1. **Obsidian Plugin**: Download \`gaodu-obsidian-${VERSION}.zip\`, extract \`nuo-draft-workbench\` into \`<YourVault>/.obsidian/plugins/\`, and enable **稿渡** under *Settings → Community plugins* (keep your existing \`data.json\` when upgrading). You can also install directly via Obsidian **BRAT** using this repository URL.
+          2. **Chrome Extension (for X Articles)**: Download and unzip \`gaodu-browser-${VERSION}.zip\`, open \`chrome://extensions\`, enable **Developer mode**, and click **Load unpacked**.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "$OBSIDIAN_ZIP" \
+              "$BROWSER_ZIP" \
+              apps/obsidian/dist/main.js \
+              apps/obsidian/dist/manifest.json \
+              apps/obsidian/dist/styles.css \
+              --clobber
+            gh release edit "$TAG" --title "稿渡 · X-W v${VERSION}" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" \
+              "$OBSIDIAN_ZIP" \
+              "$BROWSER_ZIP" \
+              apps/obsidian/dist/main.js \
+              apps/obsidian/dist/manifest.json \
+              apps/obsidian/dist/styles.css \
+              --title "稿渡 · X-W v${VERSION}" \
+              --notes-file /tmp/release-notes.md
+          fi
