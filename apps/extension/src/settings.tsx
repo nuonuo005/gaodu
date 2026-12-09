@@ -38,8 +38,7 @@ function SettingsPage() {
 
       {helpOpen && (
         <div className="kx-help-box">
-          在终端运行 <code>kaitox relay</code> 启动本地中继，用 <code>kaitox x push</code> 或 Obsidian
-          推送草稿，然后打开 x.com/compose/articles 手动上传；开启自动上传后可直接打开带草稿 ID 的跳转链接。
+          在终端启动稿渡本地中继（<code>npm run relay</code>，默认 127.0.0.1:8765），再从 Obsidian「稿渡」推送草稿，然后打开 x.com/compose/articles 手动上传；开启自动上传后可直接打开带草稿 ID 的跳转链接。
         </div>
       )}
 

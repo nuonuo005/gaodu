@@ -423,8 +423,7 @@ export default class KaitoxPlugin extends Plugin {
   private async promptIfRelayDown(): Promise<void> {
     if (await this.isRelayUp()) return;
     new Notice(
-      'X 文章通道的本地中继未运行。已有 Kaitox 中继可以继续使用，' +
-        '再在终端执行 `kaitox relay --daemon`，然后回来推送。',
+      '稿渡 X 文章通道的本地中继未运行。请先在终端启动本地中继（npm run relay，默认 127.0.0.1:8765），然后回来推送。',
       10000,
     );
   }

@@ -20,6 +20,7 @@
     "changeset": "changeset",
     "version": "changeset version",
     "package:preview": "npm run build:obsidian && npm run build:extension && node scripts/package-preview.mjs",
+    "relay": "node packages/cli/dist/kaitox.js relay --daemon",
     "release": "node scripts/require-upstream-release.mjs && npm run build && npm run test:all && changeset publish",
     "release:direct": "node scripts/require-upstream-release.mjs && node scripts/release-direct.mjs"
   },

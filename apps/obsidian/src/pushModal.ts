@@ -227,7 +227,7 @@ export class PushModal extends Modal {
     box.createDiv({ cls: 'kx-success-title', text: '推送失败' });
     box.createDiv({
       cls: 'kx-success-sub',
-      text: `${msg}。若未安装，先 npm i -g @kaitox/cli，再执行 kaitox relay --daemon 后重试。`,
+      text: `${msg}。请先启动稿渡本地中继服务（在项目目录执行 npm run relay，或运行兼容的本地中继 127.0.0.1:8765）后重试。`,
     });
 
     const actions = box.createDiv({ cls: 'kx-modal-actions' });

@@ -45,7 +45,7 @@ function SettingsPanelApp({ state, onClose }: { state: PanelState; onClose: () =
 
       {helpOpen && (
         <div className="kx-set-help">
-          在终端运行 kaitox relay 启动本地中继，用 kaitox x push 或 Obsidian 推送草稿，然后手动上传；开启自动上传后可直接打开带草稿 ID 的跳转链接。
+          在终端启动稿渡本地中继（npm run relay，默认 127.0.0.1:8765），再从 Obsidian「稿渡」推送草稿，然后手动上传；开启自动上传后可直接打开带草稿 ID 的跳转链接。
         </div>
       )}
 

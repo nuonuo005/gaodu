@@ -86,7 +86,7 @@ Packaged archives are generated in `dist/preview/`:
 Start the local X relay after building:
 
 ```bash
-node packages/cli/dist/kaitox.js relay --daemon
+npm run relay
 ```
 
 > **Tip**: Keep your existing Obsidian `data.json` when upgrading so saved layouts, prompts, and credentials stay intact.

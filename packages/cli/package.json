@@ -22,6 +22,7 @@
   ],
   "type": "module",
   "bin": {
+    "gaodu": "dist/kaitox.js",
     "kaitox": "dist/kaitox.js"
   },
   "files": [

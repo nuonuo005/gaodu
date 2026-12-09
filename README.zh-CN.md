@@ -86,7 +86,7 @@ npm run package:preview
 启动本地 X 中继：
 
 ```bash
-node packages/cli/dist/kaitox.js relay --daemon
+npm run relay
 ```
 
 > **升级提示**：覆盖更新 Obsidian 插件目录时，请保留原有的 `data.json`，已保存的格式模板、自定义提示词与接口配置均不会丢失。

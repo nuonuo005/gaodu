@@ -7,7 +7,7 @@ import { maybeStartAutoUploadFromUrl } from './auto-upload.js';
 // esbuild define 注入的构建时间戳。页面控制台可看到当前生效的构建版本；
 // 若与最近一次 npm run build:extension 的时间不符，说明插件/页面没重新加载。
 declare const __KX_BUILD__: string;
-console.log(`[kaitox] 插件已加载，构建于 ${__KX_BUILD__}`);
+console.log(`[稿渡] 浏览器扩展已加载，构建于 ${__KX_BUILD__}`);
 
 let panel: Panel | null = null;
 let showButton = true; // 设置页开关（showUploadButton），默认开；变更实时生效。

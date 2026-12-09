@@ -110,7 +110,7 @@ const TAB_DEFS: { key: Tab; label: string }[] = [
   { key: 'done', label: '已上传' },
 ];
 
-const RELAY_DOWN_HINT = '本地 relay 未运行。请在终端运行 `kaitox relay`（或 `kaitox x push` 时会自动拉起）。';
+const RELAY_DOWN_HINT = '稿渡本地中继未运行。请先在终端启动本地中继（npm run relay，默认 127.0.0.1:8765）。';
 
 function badgeFor(status: DraftStatus): { label: string; cls: string } {
   switch (status) {
@@ -483,7 +483,7 @@ function PanelApp({ btnHost }: { btnHost: HTMLElement }) {
                     {conn === 'down' ? `${RELAY_DOWN_HINT}${relayAddr ? `（${relayAddr}）` : ''}` : connErr}
                   </div>
                 ) : items.length === 0 ? (
-                  <div className="kx-list-empty">暂无草稿。用 `kaitox x push` 或 Obsidian 同步一份过来。</div>
+                  <div className="kx-list-empty">暂无草稿。请在 Obsidian「稿渡」面板中推送一篇过来。</div>
                 ) : pageItems.length === 0 ? (
                   <div className="kx-list-empty">没有匹配的草稿</div>
                 ) : (
