@@ -3,12 +3,11 @@ name: Release Gaodu Packages
 on:
   push:
     tags:
-      - '[0-9]+.[0-9]+.[0-9]+*'
-      - 'v[0-9]+.[0-9]+.[0-9]+*'
+      - '[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. 0.8.1; defaults to apps/obsidian manifest version)'
+        description: 'Release tag (bare SemVer e.g. 0.8.1, no v prefix; defaults to manifest version)'
         required: false
         type: string
 
@@ -20,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -28,6 +29,20 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Sync root Obsidian manifest & versions (workflow_dispatch on branch)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          npm run sync:obsidian-manifest
+          if ! git diff --quiet manifest.json versions.json apps/obsidian/manifest.json apps/obsidian/versions.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add manifest.json versions.json apps/obsidian/manifest.json apps/obsidian/versions.json
+            VERSION=$(node -p "require('./manifest.json').version")
+            git commit -m "chore: sync root Obsidian manifest.json and versions.json for ${VERSION}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Build, typecheck, and run tests
         run: |
@@ -39,13 +54,34 @@ jobs:
       - name: Build and package Obsidian plugin & Chrome extension
         run: npm run package:preview
 
+      - name: Validate Obsidian manifest, versions, tag, and release files
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./manifest.json').version")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${VERSION}"
+          fi
+
+          node scripts/sync-obsidian-manifest.mjs --check --tag "$TAG"
+
+          test -s apps/obsidian/dist/main.js
+          test -s apps/obsidian/dist/manifest.json
+          test -s apps/obsidian/dist/styles.css
+          diff -u manifest.json apps/obsidian/dist/manifest.json
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          VERSION=$(node -p "require('./apps/obsidian/dist/manifest.json').version")
+          VERSION=$(node -p "require('./manifest.json').version")
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
           elif [ -n "${INPUT_TAG}" ]; then
@@ -60,37 +96,39 @@ jobs:
           test -f "$BROWSER_ZIP"
 
           cat > /tmp/release-notes.md <<EOF
-          ## 稿渡 · X-W v${VERSION}
+          ## 稿渡 · X-W ${VERSION}
 
           ### 下载与安装（中文）
-          1. **Obsidian 插件**：下载 \`gaodu-obsidian-${VERSION}.zip\`，解压出 \`nuo-draft-workbench\` 文件夹放到 \`<你的仓库>/.obsidian/plugins/\` 下，重启或重载 Obsidian 后在「第三方插件」中启用 **稿渡**。
-             - 升级已有版本时请保留原有的 \`data.json\`，配置与模板不会丢失。
-             - 本 Release 同时附带 \`main.js\` / \`manifest.json\` / \`styles.css\`，支持通过 Obsidian **BRAT** 插件直接填本仓库地址安装。
+          1. **Obsidian 插件**：
+             - 本 Release 提供独立的 \`main.js\`、\`manifest.json\`、\`styles.css\`（符合 Obsidian 官方社区插件市场与 BRAT 规范）。
+             - 也可手动下载 \`gaodu-obsidian-${VERSION}.zip\`，解压出 \`nuo-draft-workbench\` 文件夹放到 \`<你的仓库>/.obsidian/plugins/\` 下，重启或重载 Obsidian 后启用 **Gaodu (X-W)**（界面显示 **稿渡**）。升级时请保留原有的 \`data.json\`。
           2. **Chrome 浏览器扩展（发 X 长文需要）**：下载 \`gaodu-browser-${VERSION}.zip\` 并解压，打开 \`chrome://extensions\` 开启「开发者模式」→ 点击「加载已解压的扩展程序」选择解压目录。
 
           ---
 
           ### Download & Install (English)
-          1. **Obsidian Plugin**: Download \`gaodu-obsidian-${VERSION}.zip\`, extract \`nuo-draft-workbench\` into \`<YourVault>/.obsidian/plugins/\`, and enable **稿渡** under *Settings → Community plugins* (keep your existing \`data.json\` when upgrading). You can also install directly via Obsidian **BRAT** using this repository URL.
+          1. **Obsidian Plugin**:
+             - Standalone \`main.js\`, \`manifest.json\`, and \`styles.css\` are attached directly for Obsidian Community Plugins and BRAT.
+             - For manual install, download \`gaodu-obsidian-${VERSION}.zip\`, extract \`nuo-draft-workbench\` into \`<YourVault>/.obsidian/plugins/\`, and enable **Gaodu (X-W)** under *Settings → Community plugins* (keep your existing \`data.json\` when upgrading).
           2. **Chrome Extension (for X Articles)**: Download and unzip \`gaodu-browser-${VERSION}.zip\`, open \`chrome://extensions\`, enable **Developer mode**, and click **Load unpacked**.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              "$OBSIDIAN_ZIP" \
-              "$BROWSER_ZIP" \
               apps/obsidian/dist/main.js \
               apps/obsidian/dist/manifest.json \
               apps/obsidian/dist/styles.css \
+              "$OBSIDIAN_ZIP" \
+              "$BROWSER_ZIP" \
               --clobber
-            gh release edit "$TAG" --title "稿渡 · X-W v${VERSION}" --notes-file /tmp/release-notes.md
+            gh release edit "$TAG" --title "Gaodu (X-W) ${VERSION}" --notes-file /tmp/release-notes.md
           else
             gh release create "$TAG" \
-              "$OBSIDIAN_ZIP" \
-              "$BROWSER_ZIP" \
               apps/obsidian/dist/main.js \
               apps/obsidian/dist/manifest.json \
               apps/obsidian/dist/styles.css \
-              --title "稿渡 · X-W v${VERSION}" \
+              "$OBSIDIAN_ZIP" \
+              "$BROWSER_ZIP" \
+              --title "Gaodu (X-W) ${VERSION}" \
               --notes-file /tmp/release-notes.md
           fi

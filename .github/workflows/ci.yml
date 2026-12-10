@@ -25,6 +25,7 @@ jobs:
       - run: node test/relay-protocol.smoke.mjs
       - run: npm run build:extension
       - run: npm run build:obsidian
+      - run: npm run verify:obsidian-manifest
       - name: Verify publishable package contents
         run: |
           for p in relay-protocol x-article relay cli; do

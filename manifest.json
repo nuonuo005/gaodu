@@ -1,0 +1,10 @@
+{
+  "id": "nuo-draft-workbench",
+  "name": "Gaodu (X-W)",
+  "version": "0.8.1",
+  "minAppVersion": "1.11.4",
+  "description": "Preview and send Markdown notes to WeChat Official Account and X Article drafts.",
+  "author": "诺诺",
+  "authorUrl": "https://github.com/nuonuo005",
+  "isDesktopOnly": true
+}

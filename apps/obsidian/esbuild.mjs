@@ -34,7 +34,7 @@ const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const product = JSON.parse(await readFile(new URL('../../branding/product.json', import.meta.url), 'utf8'));
 manifest.version = pkg.version;
 manifest.id = product.obsidianId;
-manifest.name = product.name;
+manifest.name = product.obsidianName || product.name;
 manifest.author = product.owner;
 manifest.authorUrl = product.authorUrl;
 await writeFile('dist/manifest.json', JSON.stringify(manifest, null, 2) + '\n');

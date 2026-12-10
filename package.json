@@ -11,7 +11,9 @@
   "scripts": {
     "build": "npm run build -w @kaitox/relay-protocol && npm run build -w @kaitox/x-article && npm run build -w @kaitox/relay && npm run build -w @kaitox/cli",
     "build:extension": "npm run build -w @kaitox/extension",
-    "build:obsidian": "npm run build -w @kaitox/obsidian",
+    "build:obsidian": "node scripts/sync-obsidian-manifest.mjs && npm run build -w @kaitox/obsidian",
+    "sync:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs",
+    "verify:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs --check",
     "typecheck": "npm run typecheck -w @kaitox/relay-protocol && npm run typecheck -w @kaitox/x-article && npm run typecheck -w @kaitox/relay && npm run typecheck -w @kaitox/cli",
     "test": "npm test -w @kaitox/relay-protocol && npm test -w @kaitox/x-article && npm test -w @kaitox/obsidian",
     "test:integration": "npm run build && node test/integration.mjs",

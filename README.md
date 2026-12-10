@@ -93,6 +93,17 @@ npm run relay
 
 ---
 
+## Network Usage &amp; Privacy
+
+Gaodu (X-W) only makes network requests when you explicitly trigger the corresponding action, and contains no analytics or telemetry:
+
+- **WeChat Official Account API (`api.weixin.qq.com`)**: Called only when you test your WeChat connection, browse materials, upload images, or push a draft using your own AppID/AppSecret.
+- **OpenAI-Compatible AI API (user-configured endpoint)**: Called only when you run **AI Review**, **AI Polish**, **AI Layout**, or test your AI connection using your own API key.
+- **Public Egress IP Lookup (`api.ipify.org` / fallback IP endpoints)**: Called only when you click **Check Public IP** in settings to help configure WeChat's IP whitelist.
+- **Local Relay (`http://127.0.0.1:8765`)**: Localhost-only bridge used when sending drafts to the Chrome extension for X Articles.
+
+---
+
 ## Documentation &amp; Credits
 
 [Preview Checklist](docs/preview-review.md) · [Layout &amp; Linked Scrolling](docs/wechat-layout.md) · [Attribution](ATTRIBUTION.md) · [MIT License](LICENSE)
