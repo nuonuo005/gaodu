@@ -9,9 +9,10 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @kaitox/relay-protocol && npm run build -w @kaitox/x-article && npm run build -w @kaitox/relay && npm run build -w @kaitox/cli",
-    "build:extension": "npm run build -w @kaitox/extension",
-    "build:obsidian": "node scripts/sync-obsidian-manifest.mjs && npm run build -w @kaitox/obsidian",
+    "build:packages": "npm run build -w @kaitox/relay-protocol && npm run build -w @kaitox/x-article && npm run build -w @kaitox/relay && npm run build -w @kaitox/cli",
+    "build": "npm run build:obsidian && node scripts/copy-obsidian-root-artifacts.mjs",
+    "build:extension": "npm run build:packages && npm run build:only -w @kaitox/extension",
+    "build:obsidian": "npm run build:packages && node scripts/sync-obsidian-manifest.mjs && npm run build:only -w @kaitox/obsidian",
     "sync:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs",
     "verify:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs --check",
     "typecheck": "npm run typecheck -w @kaitox/relay-protocol && npm run typecheck -w @kaitox/x-article && npm run typecheck -w @kaitox/relay && npm run typecheck -w @kaitox/cli",
@@ -21,7 +22,7 @@
     "test:all": "npm run build && npm test && node test/integration.mjs && node test/relay-protocol.smoke.mjs",
     "changeset": "changeset",
     "version": "changeset version",
-    "package:preview": "npm run build:obsidian && npm run build:extension && node scripts/package-preview.mjs",
+    "package:preview": "npm run build && npm run build:extension && node scripts/package-preview.mjs",
     "relay": "node packages/cli/dist/kaitox.js relay --daemon",
     "release": "node scripts/require-upstream-release.mjs && npm run build && npm run test:all && changeset publish",
     "release:direct": "node scripts/require-upstream-release.mjs && node scripts/release-direct.mjs"

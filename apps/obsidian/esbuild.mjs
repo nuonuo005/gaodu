@@ -17,6 +17,7 @@ await esbuild.build({
   entryPoints: ['src/main.ts'],
   outfile: 'dist/main.js',
   bundle: true,
+  minify: true,
   format: 'cjs',
   platform: 'browser',
   target: 'es2018',

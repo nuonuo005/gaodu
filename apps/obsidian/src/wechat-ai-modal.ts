@@ -1028,18 +1028,20 @@ export class WechatAiModal extends Modal {
         rightArt.addEventListener('scroll', () => syncScroll(rightArt, leftArt));
 
         if (result.mode === 'layout' && currentJumpInfo && jumpBtn) {
+          const activeJumpInfo = currentJumpInfo;
+          const activeJumpBtn = jumpBtn;
           const updateJumpCount = () => {
             const marks = rightArt.querySelectorAll('[data-kx-ai-mark]');
-            currentJumpInfo?.setText(marks.length ? `已标记 ${marks.length} 处章节/重点（点击右侧快速跳转查看）` : '当前未启用章节/重点标注');
-            jumpBtn!.disabled = marks.length === 0;
+            activeJumpInfo.setText(marks.length ? `已标记 ${marks.length} 处章节/重点（点击右侧快速跳转查看）` : '当前未启用章节/重点标注');
+            activeJumpBtn.disabled = marks.length === 0;
           };
           updateJumpCount();
-          jumpBtn.onclick = () => {
+          activeJumpBtn.onclick = () => {
             const marks = Array.from(rightArt.querySelectorAll<HTMLElement>('[data-kx-ai-mark]'));
             if (!marks.length) return;
             jumpIndex = (jumpIndex + 1) % marks.length;
             flashAndScrollTo(rightArt, marks[jumpIndex]);
-            jumpBtn!.setText(`定位下一处重点 (${jumpIndex + 1}/${marks.length}) ↓`);
+            activeJumpBtn.setText(`定位下一处重点 (${jumpIndex + 1}/${marks.length}) ↓`);
           };
           if (pendingJumpSelector) {
             const target = rightArt.querySelector<HTMLElement>(pendingJumpSelector);

@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -73,7 +75,19 @@ jobs:
           test -s apps/obsidian/dist/main.js
           test -s apps/obsidian/dist/manifest.json
           test -s apps/obsidian/dist/styles.css
+          test -s main.js
+          test -s styles.css
           diff -u manifest.json apps/obsidian/dist/manifest.json
+          cmp -s main.js apps/obsidian/dist/main.js
+          cmp -s styles.css apps/obsidian/dist/styles.css
+
+      - name: Generate GitHub artifact attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       - name: Publish GitHub Release
         env:
@@ -115,18 +129,18 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              apps/obsidian/dist/main.js \
-              apps/obsidian/dist/manifest.json \
-              apps/obsidian/dist/styles.css \
+              main.js \
+              manifest.json \
+              styles.css \
               "$OBSIDIAN_ZIP" \
               "$BROWSER_ZIP" \
               --clobber
             gh release edit "$TAG" --title "Gaodu (X-W) ${VERSION}" --notes-file /tmp/release-notes.md
           else
             gh release create "$TAG" \
-              apps/obsidian/dist/main.js \
-              apps/obsidian/dist/manifest.json \
-              apps/obsidian/dist/styles.css \
+              main.js \
+              manifest.json \
+              styles.css \
               "$OBSIDIAN_ZIP" \
               "$BROWSER_ZIP" \
               --title "Gaodu (X-W) ${VERSION}" \

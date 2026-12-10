@@ -37,7 +37,7 @@ async function packageApp(app, label, dependencies) {
 }
 
 try {
-  await packageApp('obsidian', 'obsidian', ['marked', 'mermaid', 'mathjax-full']);
+  await packageApp('obsidian', 'obsidian', ['marked', 'mathjax-full']);
   await packageApp('extension', 'browser', ['marked', 'mermaid', 'react', 'react-dom']);
 } finally {
   await rm(staging, { recursive: true, force: true });

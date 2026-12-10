@@ -2,16 +2,13 @@
  * mermaid 渲染（Obsidian 侧薄壳）。
  *
  * 渲染逻辑与 init 配置全部来自 @kaitox/x-article 的 mermaidRender —— 与 Chrome 扩展
- * 共用同一套，保证预览出来的图与扩展/真正发布出去的逐像素一致。本文件只负责
- * Obsidian 特有的一件事：初始化 mermaid 本体。
+ * 共用同一套，保证预览出来的图与扩展/真正发布出去的逐像素一致。
  *
- * mermaid 本体（约 8MB）直接静态 import，随 esbuild 一起打进 main.js。社区版安装时
- * Obsidian 只会从 Release 下发 main.js/manifest.json/styles.css 三个文件，额外的
- * mermaid.js 不会被下发，所以必须内联。initialize() 延迟到首次渲染再做，避免拖慢
- * 插件加载。
+ * 通过 Obsidian 内建 API `loadMermaid()` 按需加载宿主自带的 mermaid，避免将 ~8MB 的
+ * mermaid 静态打进 main.js（可让 main.js 远小于 Obsidian Sync 5MB 同步上限）。
  */
 
-import mermaid from 'mermaid';
+import { loadMermaid } from 'obsidian';
 import {
   MERMAID_INIT_CONFIG,
   renderMermaidPng as renderPng,
@@ -25,9 +22,9 @@ interface MermaidModule extends MermaidRenderer {
 
 let initialized = false;
 
-/** 首次渲染时初始化内联的 mermaid（只做一次）。 */
-function ensureMermaid(): MermaidRenderer {
-  const m = mermaid as unknown as MermaidModule;
+/** 首次渲染时通过 Obsidian 宿主按需加载并初始化 mermaid（只初始化一次）。 */
+async function ensureMermaid(): Promise<MermaidRenderer> {
+  const m = (await loadMermaid()) as MermaidModule;
   if (!initialized) {
     m.initialize(MERMAID_INIT_CONFIG);
     initialized = true;
@@ -39,9 +36,9 @@ function ensureMermaid(): MermaidRenderer {
  * 渲染为 SVG blob URL（预览用；调用方负责 revoke）。
  */
 export async function renderMermaidSvgUrl(code: string): Promise<string> {
-  return renderSvgUrl(ensureMermaid(), code);
+  return renderSvgUrl(await ensureMermaid(), code);
 }
 
 export async function renderMermaidPng(code: string): Promise<{ bytes: Uint8Array; mimeType: string }> {
-  return renderPng(ensureMermaid(), code);
+  return renderPng(await ensureMermaid(), code);
 }
