@@ -652,8 +652,7 @@ function DetailView({
       // clipboard API 被拒时退回隐藏 textarea + execCommand
       const ta = document.createElement('textarea');
       ta.value = bundle.markdown;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
+      ta.className = 'kx-hidden-copy';
       document.body.append(ta);
       ta.select();
       document.execCommand('copy');

@@ -12,6 +12,8 @@ import { createRequire } from 'node:module';
 import { runX, ARTICLES_URL } from './commands/x.js';
 import { runRelay } from './commands/relay.js';
 
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 interface Command {
   run: (args: string[]) => Promise<void>;
   /** One-line summary shown in `kaitox help` (generated — cannot drift). */
@@ -45,7 +47,7 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === '-v' || cmd === '--version') {
-    console.log(cliVersion());
+    printLine(cliVersion());
     return;
   }
   const command = FEATURES[cmd] ?? INFRA[cmd];
@@ -63,7 +65,7 @@ function printHelp(): void {
     Object.entries(table)
       .map(([name, c]) => `  ${name.padEnd(10)}${c.summary}`)
       .join('\n');
-  console.log(`kaitox — personal toolkit CLI (v${cliVersion()})
+  printLine(`kaitox — personal toolkit CLI (v${cliVersion()})
 
 Usage:
   kaitox <feature> <action> [options]

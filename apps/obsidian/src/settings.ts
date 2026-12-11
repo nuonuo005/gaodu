@@ -312,14 +312,16 @@ export class KaitoxSettingTab extends PluginSettingTab {
       let saveTimer = 0;
       textarea.addEventListener('input', () => {
         window.clearTimeout(saveTimer);
-        saveTimer = window.setTimeout(async () => {
-          const val = textarea.value.trim();
-          const next = !val || val === defaultPrompt.trim() ? '' : val;
-          await setSaved(next);
-          const isCustom = !!next;
-          badge.setText(isCustom ? '已自定义' : '内置默认');
-          badge.toggleClass('is-custom', isCustom);
-          resetBtn.disabled = !isCustom;
+        saveTimer = window.setTimeout(() => {
+          void (async () => {
+            const val = textarea.value.trim();
+            const next = !val || val === defaultPrompt.trim() ? '' : val;
+            await setSaved(next);
+            const isCustom = !!next;
+            badge.setText(isCustom ? '已自定义' : '内置默认');
+            badge.toggleClass('is-custom', isCustom);
+            resetBtn.disabled = !isCustom;
+          })();
         }, 300);
       });
       resetBtn.onclick = async () => {

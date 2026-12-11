@@ -25,7 +25,7 @@ function isFormula(token: Token): token is FormulaToken {
 const block =
   /^(?: {0,3}\$\$[ \t]*\n([\s\S]+?)\n {0,3}\$\$[ \t]*(?:\n|$)| {0,3}\$\$[ \t]*([^\n]+?)\$\$[ \t]*(?:\n|$)| {0,3}\\\[[ \t]*([\s\S]+?)\\\][ \t]*(?:\n|$))/;
 const inline =
-  /^(?:\\\(((?:\\[^\n]|[^\\\n])+?)\\\)|\$(?![\s$])((?:\\[^\n]|[^$\\\n])+?)(?<!\s)\$(?![\d$]))/;
+  /^(?:\\\(((?:\\[^\n]|[^\\\n])+?)\\\)|\$(?![\s$])((?:\\[^\n]|[^$\\\n])*?(?:\\[^\n]|[^\s$\\]))\$(?![\d$]))/;
 
 export function createWechatMarkdown(onFormula?: (formula: WechatFormula) => string): Marked {
   function extension(display: boolean): TokenizerAndRendererExtension {
@@ -55,7 +55,7 @@ export function createWechatMarkdown(onFormula?: (formula: WechatFormula) => str
 export function extractWechatFormulas(markdown: string): WechatFormula[] {
   const parser = createWechatMarkdown();
   const seen = new Map<string, WechatFormula>();
-  parser.walkTokens(parser.lexer(markdown), (token) => {
+  void parser.walkTokens(parser.lexer(markdown), (token) => {
     if (!isFormula(token)) return;
     const source = formulaSource(token.tex, token.display);
     if (!seen.has(source)) seen.set(source, { source, tex: token.tex, display: token.display });

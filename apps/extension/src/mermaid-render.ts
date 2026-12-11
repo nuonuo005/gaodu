@@ -24,6 +24,7 @@ let mermaidPromise: Promise<MermaidAPI> | null = null;
 
 function loadMermaid(): Promise<MermaidAPI> {
   if (!mermaidPromise) {
+    // eslint-disable-next-line no-unsanitized/method -- loads extension-local web_accessible_resource bundle
     mermaidPromise = import(chrome.runtime.getURL('mermaid-lib.js')).then((m) => {
       const mermaid = m.default as MermaidAPI;
       mermaid.initialize(MERMAID_INIT_CONFIG);

@@ -7,7 +7,7 @@ import { maybeStartAutoUploadFromUrl } from './auto-upload.js';
 // esbuild define 注入的构建时间戳。页面控制台可看到当前生效的构建版本；
 // 若与最近一次 npm run build:extension 的时间不符，说明插件/页面没重新加载。
 declare const __KX_BUILD__: string;
-console.log(`[稿渡] 浏览器扩展已加载，构建于 ${__KX_BUILD__}`);
+console.debug(`[稿渡] 浏览器扩展已加载，构建于 ${__KX_BUILD__}`);
 
 let panel: Panel | null = null;
 let showButton = true; // 设置页开关（showUploadButton），默认开；变更实时生效。
@@ -51,14 +51,16 @@ async function watchSettings(): Promise<void> {
 
 /** 包一层 history，使 x.com 的 SPA 跳转能触发我们的重挂载。 */
 function patchHistory(onChange: () => void): void {
-  const wrap = (fn: (...a: any[]) => any) =>
-    function (this: History, ...args: any[]) {
-      const ret = fn.apply(this, args as any);
+  const wrap = (method: 'pushState' | 'replaceState') => {
+    const orig = Reflect.get(history, method) as History['pushState'];
+    history[method] = function (this: History, ...args: Parameters<History['pushState']>) {
+      const ret = orig.apply(this, args);
       queueMicrotask(onChange);
       return ret;
     };
-  history.pushState = wrap(history.pushState);
-  history.replaceState = wrap(history.replaceState);
+  };
+  wrap('pushState');
+  wrap('replaceState');
   window.addEventListener('popstate', onChange);
 }
 

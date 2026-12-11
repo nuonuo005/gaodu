@@ -271,16 +271,17 @@ export function checkMarkdownStyle(markdown: string, opts: StyleCheckOptions = {
   }
 
   // LaTeX 数学公式：公众号会自动转图，但 X 文章不会渲染
-  const mathRe = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/g;
+  const mathRe = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|(^|[^\\])\$(?!\s)([^$\n]*?[^\s$\\])\$/g;
   const seenMathLines = new Set<number>();
   while ((m = mathRe.exec(masked))) {
-    const rawMatch = m[0];
+    const rawMatch = m[1] ? m[0].slice(m[1].length) : m[0];
+    const matchIndex = m.index + (m[1]?.length ?? 0);
     // 跳过像 $20 / $1,000 这类价格写法
     if (rawMatch.startsWith('$') && !rawMatch.startsWith('$$')) {
-      const inner = m[1] ?? '';
+      const inner = m[2] ?? '';
       if (/^\d[\d,.\s]*(?:元|美元|万|亿|k|K|M)?$/.test(inner.trim())) continue;
     }
-    const line = lineAt(markdown, m.index);
+    const line = lineAt(markdown, matchIndex);
     if (seenMathLines.has(line)) continue;
     seenMathLines.add(line);
     issues.push({
@@ -311,19 +312,20 @@ export function checkMarkdownStyle(markdown: string, opts: StyleCheckOptions = {
   }
 
   // Obsidian 文本双链 [[笔记]]（排除图片嵌入 ![[...]]）
-  const wikilinkRe = /(?<!!)\[\[([^\]\n]+)\]\]/g;
+  const wikilinkRe = /(^|[^!])\[\[([^\]\n]+)\]\]/g;
   const seenWikiLines = new Set<number>();
   while ((m = wikilinkRe.exec(masked))) {
-    const line = lineAt(markdown, m.index);
+    const rawWiki = m[1] ? m[0].slice(m[1].length) : m[0];
+    const line = lineAt(markdown, m.index + (m[1]?.length ?? 0));
     if (seenWikiLines.has(line)) continue;
     seenWikiLines.add(line);
     issues.push({
       rule: 'obsidian-wikilink',
       severity: 'warning',
-      message: `Obsidian 双链 ${m[0]} 不被 X 解析，方括号会原样显示。`,
+      message: `Obsidian 双链 ${rawWiki} 不被 X 解析，方括号会原样显示。`,
       suggestion: '改成普通文字或网页链接，或使用「自动兼容转换并推送」去掉方括号。',
       line,
-      excerpt: m[0],
+      excerpt: rawWiki,
     });
   }
 
@@ -490,8 +492,8 @@ export function sanitizeForXArticle(markdown: string, opts: SanitizeXOptions = {
   const cleanInline = (raw: string): string =>
     raw
       .replace(/==([^=\n]+)==/g, '**$1**')
-      .replace(/(?<!!)\[\[([^\]|\n]+)\|([^\]\n]+)\]\]/g, '$2')
-      .replace(/(?<!!)\[\[([^\]\n]+)\]\]/g, '$1');
+      .replace(/(^|[^!])\[\[([^\]|\n]+)\|([^\]\n]+)\]\]/g, '$1$3')
+      .replace(/(^|[^!])\[\[([^\]\n]+)\]\]/g, '$1$2');
 
   for (const t of tokens) {
     switch (t.type) {

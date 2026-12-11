@@ -347,7 +347,7 @@ export default class KaitoxPlugin extends Plugin {
       if (!leaf) return;
       await leaf.setViewState({ type: VIEW_TYPE_KAITOX, active: true });
     }
-    workspace.revealLeaf(leaf);
+    await workspace.revealLeaf(leaf);
   }
 
   /** 命令：不经面板，直接解析当前笔记并打开推送弹窗。 */

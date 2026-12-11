@@ -2,6 +2,8 @@
 import { createInterface } from 'node:readline';
 import type { StyleReport } from '@kaitox/relay-protocol';
 
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 const C = {
   reset: '\x1b[0m',
   dim: '\x1b[2m',
@@ -18,19 +20,19 @@ const SEV_LABEL = { error: '错误', warning: '警告', info: '提示' } as cons
 export function printReport(report: StyleReport): void {
   const { counts } = report;
   if (report.issues.length === 0) {
-    console.log(`${C.green}✓ 风格检查通过，对 X Article 友好。${C.reset}`);
+    printLine(`${C.green}✓ 风格检查通过，对 X Article 友好。${C.reset}`);
     return;
   }
-  console.log(
+  printLine(
     `\n风格检查：${C.red}${counts.error} 错误${C.reset} · ${C.yellow}${counts.warning} 警告${C.reset} · ${C.cyan}${counts.info} 提示${C.reset}`,
   );
   for (const i of report.issues) {
     const color = SEV_COLOR[i.severity];
     const loc = i.line ? `${C.dim}L${i.line}${C.reset} ` : '';
-    console.log(`  ${color}[${SEV_LABEL[i.severity]}]${C.reset} ${loc}${i.message}`);
-    if (i.suggestion) console.log(`        ${C.dim}↳ ${i.suggestion}${C.reset}`);
+    printLine(`  ${color}[${SEV_LABEL[i.severity]}]${C.reset} ${loc}${i.message}`);
+    if (i.suggestion) printLine(`        ${C.dim}↳ ${i.suggestion}${C.reset}`);
   }
-  console.log('');
+  printLine('');
 }
 
 export type Decision = 'fix' | 'plaintext' | 'upload';

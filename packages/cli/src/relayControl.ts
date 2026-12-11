@@ -12,6 +12,8 @@ import {
   startRelay,
 } from '@kaitox/relay';
 
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 const require = createRequire(import.meta.url);
 
 export function relayBaseUrl(): string {
@@ -47,11 +49,10 @@ export async function ensureRelay(): Promise<void> {
 /** 前台运行 relay（阻塞，直到 Ctrl-C）。 */
 export async function runRelayForeground(): Promise<void> {
   const handle = await startRelay();
-  console.log(`[kaitox] relay 前台运行于 ${relayBaseUrl()}  (Ctrl-C 退出)`);
+  printLine(`[kaitox] relay 前台运行于 ${relayBaseUrl()}  (Ctrl-C 退出)`);
   await new Promise<void>((resolvePromise) => {
-    const shutdown = async () => {
-      await handle.close();
-      resolvePromise();
+    const shutdown = () => {
+      void handle.close().then(() => resolvePromise());
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);

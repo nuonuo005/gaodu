@@ -5,21 +5,23 @@ import { DEFAULT_RELAY_BASE } from './xsession.js';
 // 1) 页面里已有脚本（x.com 文章页常驻，或此前注入过）→ 发消息开/关；
 // 2) 没有 → 借 activeTab 现场注入样式和设置脚本（注入即打开）；
 // 3) 连注入都不行（chrome:// 等受限页）→ 打开独立设置页兜底。
-chrome.action.onClicked.addListener(async (tab) => {
-  if (tab.id == null) {
-    void chrome.runtime.openOptionsPage();
-    return;
-  }
-  try {
-    await chrome.tabs.sendMessage(tab.id, { type: 'kaitox-toggle-settings' });
-  } catch {
-    try {
-      await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['panel.css'] });
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['settings-content.js'] });
-    } catch {
+chrome.action.onClicked.addListener((tab) => {
+  void (async () => {
+    if (tab.id == null) {
       void chrome.runtime.openOptionsPage();
+      return;
     }
-  }
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: 'kaitox-toggle-settings' });
+    } catch {
+      try {
+        await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['panel.css'] });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['settings-content.js'] });
+      } catch {
+        void chrome.runtime.openOptionsPage();
+      }
+    }
+  })();
 });
 
 async function updateBadge(): Promise<void> {
@@ -37,17 +39,17 @@ async function updateBadge(): Promise<void> {
 }
 
 function ensureAlarm(): void {
-  chrome.alarms.create('kaitox-poll', { periodInMinutes: 1 });
+  void chrome.alarms.create('kaitox-poll', { periodInMinutes: 1 });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
   ensureAlarm();
-  updateBadge();
+  void updateBadge();
 });
 chrome.runtime.onStartup.addListener(() => {
   ensureAlarm();
-  updateBadge();
+  void updateBadge();
 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === 'kaitox-poll') updateBadge();
+  if (a.name === 'kaitox-poll') void updateBadge();
 });

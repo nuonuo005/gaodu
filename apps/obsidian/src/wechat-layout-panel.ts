@@ -1022,14 +1022,14 @@ export function mountWechatStudio(config: WechatStudioMount): {
     const card = drawerBody.createDiv({ cls: `kx-v4-tpl-card is-builtin${isActive ? ' is-active' : ''}` });
     const top = card.createDiv({ cls: 'kx-v4-tpl-top' });
     const mini = top.createDiv({ cls: 'kx-v4-tpl-mini' });
-    mini.style.backgroundColor = '#ffffff';
-    mini.style.borderColor = pal.border;
+    const miniBg = 'background' in pal && pal.background ? pal.background : '';
+    if (miniBg) mini.setCssProps({ backgroundColor: miniBg });
+    mini.setCssProps({ borderColor: pal.border });
     const glyph = mini.createSpan({ cls: 'kx-v4-tpl-mini-glyph', text: '永' });
-    glyph.style.color = pal.accent;
-    glyph.style.fontFamily = fontSpec.heading;
-    mini.createSpan({ cls: 'kx-v4-tpl-mini-bar' }).style.backgroundColor = pal.line;
+    glyph.setCssProps({ color: pal.accent, fontFamily: fontSpec.heading });
+    mini.createSpan({ cls: 'kx-v4-tpl-mini-bar' }).setCssProps({ backgroundColor: pal.line });
     const bar2 = mini.createSpan({ cls: 'kx-v4-tpl-mini-bar is-short' });
-    bar2.style.backgroundColor = pal.border;
+    bar2.setCssProps({ backgroundColor: pal.border });
 
     const info = top.createDiv({ cls: 'kx-v4-tpl-info' });
     const titleRow = info.createDiv({ cls: 'kx-v4-tpl-title-row' });

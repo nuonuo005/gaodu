@@ -1,6 +1,6 @@
 {
   "name": "@kaitox/extension",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "X-W Chrome extension. Preview and send Markdown drafts to X Articles via the local relay.",
   "type": "module",
   "private": true,

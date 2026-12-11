@@ -11,6 +11,8 @@ import { buildDraft } from '../bundleBuilder.js';
 import { printReport, promptDecision } from '../report.js';
 import { ensureRelay, makeClient, isRelayUp } from '../relayControl.js';
 
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 export const ARTICLES_URL = 'https://x.com/compose/articles';
 const AUTO_UPLOAD_PARAM = 'kaitoxAutoUpload';
 const DRAFT_ID_PARAM = 'kaitoxDraftId';
@@ -74,13 +76,13 @@ async function cmdPush(args: string[]): Promise<void> {
   if (!built.report.friendly && !forcePlaintext && !forceRaw) {
     const decision = await promptDecision();
     if (decision === 'fix') {
-      console.log('已取消。修改后重新运行 `kaitox x push`。');
+      printLine('已取消。修改后重新运行 `kaitox x push`。');
       return;
     }
     if (decision === 'plaintext') {
       mode = 'plaintext';
       built = await buildDraft({ markdownPath: file, titleOverride, mode, coverPath });
-      console.log('→ 使用纯文本兜底模式。');
+      printLine('→ 使用纯文本兜底模式。');
     }
     // decision === 'upload' → 原样 rich 上传
   }
@@ -98,32 +100,32 @@ async function cmdPush(args: string[]): Promise<void> {
   const client = await makeClient();
   const { id } = await client.postDraft(built.input);
 
-  console.log(`\n✓ 草稿已投递到 relay（id: ${id}）。`);
-  console.log(`  标题：${built.input.title}`);
-  console.log(`  模式：${built.input.mode}   图片：${built.input.assets.length} 张`);
-  if (built.input.cover) console.log(`  封面：${built.input.cover.fileName}（上传时设为文章封面）`);
-  console.log(`\n下一步：在浏览器打开 ${ARTICLES_URL} ，在 kaitox 插件面板里点「上传草稿」。`);
-  console.log(`  如果已在插件设置打开「跳转到页面立即自动上传」，也可以打开：`);
-  console.log(`  ${autoUploadUrl(id)}`);
+  printLine(`\n✓ 草稿已投递到 relay（id: ${id}）。`);
+  printLine(`  标题：${built.input.title}`);
+  printLine(`  模式：${built.input.mode}   图片：${built.input.assets.length} 张`);
+  if (built.input.cover) printLine(`  封面：${built.input.cover.fileName}（上传时设为文章封面）`);
+  printLine(`\n下一步：在浏览器打开 ${ARTICLES_URL} ，在 kaitox 插件面板里点「上传草稿」。`);
+  printLine(`  如果已在插件设置打开「跳转到页面立即自动上传」，也可以打开：`);
+  printLine(`  ${autoUploadUrl(id)}`);
 }
 
 // --- list / status ----------------------------------------------------------
 
 async function cmdList(): Promise<void> {
   if (!(await isRelayUp())) {
-    console.log('relay 未运行。先 `kaitox relay --daemon` 或 `kaitox x push` 会自动拉起。');
+    printLine('relay 未运行。先 `kaitox relay --daemon` 或 `kaitox x push` 会自动拉起。');
     return;
   }
   const client = await makeClient();
   const items = await client.listDrafts();
   if (!items.length) {
-    console.log('（暂无待上传草稿）');
+    printLine('（暂无待上传草稿）');
     return;
   }
-  console.log('待上传草稿：');
+  printLine('待上传草稿：');
   for (const d of items) {
     const warn = d.counts ? ` [${d.counts.error}E/${d.counts.warning}W]` : '';
-    console.log(`  ${d.id.slice(0, 8)}  ${d.status.padEnd(9)} ${d.mode.padEnd(9)} ${d.title}${warn}`);
+    printLine(`  ${d.id.slice(0, 8)}  ${d.status.padEnd(9)} ${d.mode.padEnd(9)} ${d.title}${warn}`);
   }
 }
 
@@ -134,16 +136,16 @@ async function cmdStatus(args: string[]): Promise<void> {
     process.exit(1);
   }
   if (!(await isRelayUp())) {
-    console.log('relay 未运行。');
+    printLine('relay 未运行。');
     return;
   }
   const client = await makeClient();
   try {
     const d = await client.getDraft(id);
-    console.log(`标题：${d.title}`);
-    console.log(`状态：${d.status ?? 'pending'}`);
-    if (d.restId) console.log(`文章 rest_id：${d.restId}`);
-    if (d.error) console.log(`错误：${d.error}`);
+    printLine(`标题：${d.title}`);
+    printLine(`状态：${d.status ?? 'pending'}`);
+    if (d.restId) printLine(`文章 rest_id：${d.restId}`);
+    if (d.error) printLine(`错误：${d.error}`);
   } catch {
     console.error(`找不到草稿：${id}`);
     process.exit(1);
@@ -174,7 +176,7 @@ function parseArgs(args: string[]): { positionals: string[]; flags: Record<strin
 }
 
 export function printXHelp(): void {
-  console.log(`kaitox x — publish local Markdown as X (Twitter) Article drafts
+  printLine(`kaitox x — publish local Markdown as X (Twitter) Article drafts
 
 Usage:
   kaitox x push <file.md> [--title T] [--cover IMG] [--plaintext] [--force]

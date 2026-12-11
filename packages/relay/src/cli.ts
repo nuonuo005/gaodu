@@ -17,6 +17,8 @@ import { RELAY_VERSION } from './config.js';
 import { isRelayUp, spawnDaemon, stopDaemon, killPortOccupants, relayBaseUrl } from './daemon.js';
 
 /** 本脚本（cli.js）的绝对路径，供 spawnDaemon 重跑自身。 */
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 const SELF = fileURLToPath(import.meta.url);
 
 async function main(): Promise<void> {
@@ -45,7 +47,7 @@ async function main(): Promise<void> {
       break;
     case '-v':
     case '--version':
-      console.log(RELAY_VERSION);
+      printLine(RELAY_VERSION);
       break;
     default:
       console.error(`未知命令：${cmd}\n`);
@@ -57,17 +59,17 @@ async function main(): Promise<void> {
 /** 后台启动：已在跑则提示，否则 detached 拉起并等就绪。 */
 async function cmdStart(): Promise<void> {
   if (await isRelayUp()) {
-    console.log(`relay 已在运行：${relayBaseUrl()}`);
+    printLine(`relay 已在运行：${relayBaseUrl()}`);
     return;
   }
   await spawnDaemon(SELF);
-  console.log(`relay 已后台启动：${relayBaseUrl()}`);
+  printLine(`relay 已后台启动：${relayBaseUrl()}`);
 }
 
 /** 前台运行：阻塞直到收到退出信号。 */
 async function cmdDev(): Promise<void> {
   if (await isRelayUp()) {
-    console.log(`relay 已在运行：${relayBaseUrl()}（本次不重复启动）`);
+    printLine(`relay 已在运行：${relayBaseUrl()}（本次不重复启动）`);
     return;
   }
   let handle: RelayServerHandle;
@@ -77,11 +79,10 @@ async function cmdDev(): Promise<void> {
     console.error('[kaitox-relay] 启动失败：', (err as any)?.message ?? err);
     process.exit(1);
   }
-  console.log(`[kaitox-relay] 前台运行于 ${relayBaseUrl()}  (Ctrl-C 退出)`);
+  printLine(`[kaitox-relay] 前台运行于 ${relayBaseUrl()}  (Ctrl-C 退出)`);
   await new Promise<void>((resolve) => {
-    const shutdown = async () => {
-      await handle.close();
-      resolve();
+    const shutdown = () => {
+      void handle.close().then(() => resolve());
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
@@ -91,24 +92,24 @@ async function cmdDev(): Promise<void> {
 
 async function cmdStop(): Promise<void> {
   const ok = await stopDaemon();
-  console.log(ok ? 'relay 已停止。' : '没有找到运行中的 relay（pidfile 缺失）。');
+  printLine(ok ? 'relay 已停止。' : '没有找到运行中的 relay（pidfile 缺失）。');
 }
 
 /** 重启：先杀掉端口上的旧进程（pidfile 优雅停 + 端口兜底清扫），再后台拉起。 */
 async function cmdRestart(): Promise<void> {
   const stopped = await stopDaemon();
   const swept = await killPortOccupants();
-  if (stopped || swept) console.log('旧 relay 已停止。');
+  if (stopped || swept) printLine('旧 relay 已停止。');
   await spawnDaemon(SELF);
-  console.log(`relay 已重启：${relayBaseUrl()}`);
+  printLine(`relay 已重启：${relayBaseUrl()}`);
 }
 
 async function cmdStatus(): Promise<void> {
-  console.log((await isRelayUp()) ? `relay 运行中：${relayBaseUrl()}` : 'relay 未运行。');
+  printLine((await isRelayUp()) ? `relay 运行中：${relayBaseUrl()}` : 'relay 未运行。');
 }
 
 function printHelp(): void {
-  console.log(`kaitox-relay ${RELAY_VERSION} —— 本地草稿包中转服务
+  printLine(`kaitox-relay ${RELAY_VERSION} —— 本地草稿包中转服务
 
 用法：
   kaitox-relay start      后台启动（守护进程，拉起后返回）

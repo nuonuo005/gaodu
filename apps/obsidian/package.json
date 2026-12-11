@@ -1,6 +1,6 @@
 {
   "name": "@kaitox/obsidian",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "X-W for Obsidian. Preview and send notes to X Articles or WeChat Official Account drafts.",
   "type": "module",
   "private": true,

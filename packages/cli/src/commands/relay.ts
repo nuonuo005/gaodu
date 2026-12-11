@@ -15,35 +15,37 @@ import {
   relayBaseUrl,
 } from '../relayControl.js';
 
+const printLine = (msg = ''): void => { process.stdout.write(`${msg}\n`); };
+
 export async function runRelay(args: string[]): Promise<void> {
   const sub = args[0];
   if (sub === 'stop') {
     const ok = await stopRelay();
-    console.log(ok ? 'relay 已停止。' : '没有找到运行中的 relay（pidfile 缺失）。');
+    printLine(ok ? 'relay 已停止。' : '没有找到运行中的 relay（pidfile 缺失）。');
     return;
   }
   if (sub === 'restart') {
     await restartRelay();
-    console.log(`relay 已重启：${relayBaseUrl()}`);
+    printLine(`relay 已重启：${relayBaseUrl()}`);
     return;
   }
   if (sub === 'status') {
     const up = await isRelayUp();
-    console.log(up ? `relay 运行中：${relayBaseUrl()}` : 'relay 未运行。');
+    printLine(up ? `relay 运行中：${relayBaseUrl()}` : 'relay 未运行。');
     return;
   }
   if (args.includes('--daemon')) {
     if (await isRelayUp()) {
-      console.log(`relay 已在运行：${relayBaseUrl()}`);
+      printLine(`relay 已在运行：${relayBaseUrl()}`);
       return;
     }
     await spawnRelay();
-    console.log(`relay 已后台启动：${relayBaseUrl()}`);
+    printLine(`relay 已后台启动：${relayBaseUrl()}`);
     return;
   }
   // 前台
   if (await isRelayUp()) {
-    console.log(`relay 已在运行：${relayBaseUrl()}（本次不重复启动）`);
+    printLine(`relay 已在运行：${relayBaseUrl()}（本次不重复启动）`);
     return;
   }
   await runRelayForeground();
