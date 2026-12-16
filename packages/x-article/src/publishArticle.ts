@@ -54,6 +54,11 @@ export interface PublishArticleParams {
   fetchCover?: CoverFetcher;
   /** 图片上传并发数，默认 3。 */
   imageConcurrency?: number;
+  /** Opt in to complete media delivery before creating the article. */
+  requireAllMedia?: boolean;
+  retryTransientMedia?: boolean;
+  beforeCreate?: () => Promise<void>;
+  afterCreate?: (id: string) => Promise<void>;
   /** 进度回调（可选，只供 UI 展示；回调抛错不影响上传流程）。 */
   onProgress?: (progress: PublishProgress) => void;
 }
@@ -100,14 +105,22 @@ export async function publishXArticle(params: PublishArticleParams): Promise<Pub
   notify({ stage: 'images', done: 0, total: srcs.length });
   await mapLimit(srcs, imageConcurrency, async (src) => {
     try {
-      const { bytes, mimeType, videoDurationMs } = await fetchImage(src);
-      const kind = mediaKindFromMime(mimeType);
-      mediaMap[src] = await client.uploadMedia(bytes, mimeType, UPLOAD_CATEGORY_BY_KIND[kind], { videoDurationMs });
-      kindBySrc[src] = kind;
-    } catch (err) {
-      skippedImages.push(src);
-      // 单张失败不阻断整篇；正文里该图会被跳过。
-      console.warn(`[publishXArticle] 图片处理失败，跳过：${src}`, err);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const { bytes, mimeType, videoDurationMs } = await fetchImage(src);
+          const kind = mediaKindFromMime(mimeType);
+          mediaMap[src] = await client.uploadMedia(bytes, mimeType, UPLOAD_CATEGORY_BY_KIND[kind], { videoDurationMs });
+          kindBySrc[src] = kind;
+          break;
+        } catch (err) {
+          const transient = /failed to fetch|networkerror|network request failed|timeout|超时|失败 (502|503|504)\b/i.test(String(err));
+          if (!params.retryTransientMedia || attempt || !transient) {
+            skippedImages.push(src);
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 850));
+        }
+      }
     } finally {
       imagesDone += 1;
       notify({ stage: 'images', done: imagesDone, total: srcs.length });
@@ -125,10 +138,17 @@ export async function publishXArticle(params: PublishArticleParams): Promise<Pub
   // 标题优先级：调用方显式指定 > 正文第一个 H1 > 其他级别的第一个标题
   const title = params.title ?? h1Title ?? deriveTitle(markdown);
 
+  if (params.requireAllMedia && skippedImages.length) {
+    const positions = srcs.flatMap((src, i) => skippedImages.includes(src) ? [i + 1] : []);
+    const detail = positions.length ? '第 ' + positions.slice(0, 8).join('、') + ' 项' : '部分附件';
+    throw new Error('正文素材上传不完整（' + detail + '），未创建草稿。请检查素材和网络后重试。');
+  }
+  await params.beforeCreate?.();
   // 4：创建草稿
   notify({ stage: 'draft' });
   const { restId, raw } = await client.createArticleDraft(title, contentState);
 
+  if (restId) await params.afterCreate?.(restId);
   // 5：设封面（可选）。必须在拿到 rest_id 之后：上传封面图 → UpdateCoverMedia。
   let coverMediaId: string | undefined;
   if (params.fetchCover) {

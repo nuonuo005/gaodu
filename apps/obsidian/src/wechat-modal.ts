@@ -28,11 +28,12 @@ export class WechatModal extends Modal {
     private readonly note: Resolved,
     private readonly cover: DraftAssetInput | undefined,
     private readonly layout: WechatLayout,
+    headline?: { title: string; digest: string },
   ) {
     super(app);
-    this.titleValue = note.title;
+    this.titleValue = headline?.title ?? note.title;
     this.author = note.author ?? '';
-    this.digest = note.digest ?? '';
+    this.digest = headline?.digest ?? note.digest ?? '';
   }
 
   onOpen(): void {

@@ -12,6 +12,8 @@ const WECHAT_MP_URL = 'https://mp.weixin.qq.com/';
 const WECHAT_DOC_URL = 'https://developers.weixin.qq.com/doc/offiaccount/Basic_Information/Get_access_token.html';
 
 export interface KaitoxSettings {
+  studioIntroduced?: boolean;
+  draftEvents?: import('./studio-status.js').DraftEvent[];
   relayBase: string;
   relayToken: string;
   /** 推送成功后自动打开 x.com 文章编辑器（扩展会在那里接力创建草稿）。 */
@@ -128,7 +130,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('推送后打开 X 文章编辑器')
-      .setDesc('推送到草稿箱后自动在浏览器打开 x.com/compose/articles，方便扩展接力创建草稿。')
+      .setDesc('加入本地队列后自动在浏览器打开 x.com/compose/articles，方便扩展接力创建草稿。')
       .addToggle((t) =>
         t.setValue(this.plugin.settings.openXAfterPush).onChange(async (v) => {
           this.plugin.settings.openXAfterPush = v;

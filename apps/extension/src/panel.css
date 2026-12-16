@@ -1445,3 +1445,17 @@
 }
 
 .kx-hidden-copy { position: fixed; opacity: 0; pointer-events: none; }
+:is(#kaitox-modal,.kx-auto-card) .gd-x-steps {
+  display:grid; grid-template-columns:repeat(5,1fr); gap:5px; flex-basis:100%;
+  margin:10px 0 6px; font-size:12px; font-weight:600; text-align:center;
+}
+:is(#kaitox-modal,.kx-auto-card) .gd-x-steps span { opacity:.55; padding-top:7px; border-top:4px solid #98a2ad60; }
+:is(#kaitox-modal,.kx-auto-card) .gd-x-steps .is-now { opacity:1; border-color:#15a17c; }
+:is(#kaitox-modal,.kx-auto-card) .gd-x-steps .is-past { opacity:.85; border-color:#15a17c88; }
+.kx-auto-mark-warning { background:#f6b73420; color:#ba7616; }
+#kaitox-modal .kx-note,.kx-auto-message { overflow-wrap:anywhere; line-height:1.55; }
+.kx-auto-card .gd-x-steps { width:100%; flex:none; }
+.kx-auto-card .gd-x-steps span { padding-top:9px; }
+.kx-auto-card .gd-x-steps span.is-now { font-weight:700; }
+.kx-auto-card .kx-auto-draft { max-height:4.1em; overflow:auto; }
+.kx-auto-actions > button:only-child { grid-column:1 / -1; }

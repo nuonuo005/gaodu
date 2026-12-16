@@ -14,7 +14,7 @@ import { resolveActiveNote, type Resolved } from './resolve.js';
 import { KaitoxSettingTab, DEFAULT_SETTINGS, type KaitoxSettings } from './settings.js';
 import { WechatClient } from './wechat-api.js';
 import {
-  runWechatAi, testWechatAiConnection,
+  runWechatAi, testWechatAiConnection, generateHeadlines, type WechatAiTransport,
   type WechatAiConfig, type WechatAiLayoutOptions, type WechatAiMode,
 } from './wechat-ai.js';
 import {
@@ -33,8 +33,25 @@ export default class KaitoxPlugin extends Plugin {
   private wechatBusy = false;
   private wechatConnection?: { appId: string; secret: string; client: WechatClient };
 
+  extensionVerifiedAt?: number;
+  extensionCheck?: { nonce: string; expires: number; done: () => void };
+
+  async recordDraft(event: import('./studio-status.js').DraftEvent) {
+    this.settings.draftEvents = [event, ...(this.settings.draftEvents ?? [])].slice(0, 100);
+    try { await this.saveSettings(); }
+    catch { new Notice('本机发稿历史未保存，请勿因此重复推送。'); }
+  }
+
   async onload(): Promise<void> {
     await this.loadSettings();
+    this.registerObsidianProtocolHandler('gaodu-check', params => {
+      const check = this.extensionCheck;
+      if (!check || check.expires < Date.now() || check.nonce !== params.nonce) return;
+      this.extensionCheck = undefined;
+      this.extensionVerifiedAt = Date.now();
+      check.done();
+      new Notice('已收到稿渡浏览器扩展回执。');
+    });
 
     this.registerView(VIEW_TYPE_KAITOX, (leaf) => new KaitoxView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
@@ -57,7 +74,7 @@ export default class KaitoxPlugin extends Plugin {
 
     this.addCommand({
       id: 'push-active-note',
-      name: '推送当前笔记到草稿箱',
+      name: '将当前笔记加入 X 本地队列',
       callback: () => void this.pushActiveNote(),
     });
 
@@ -68,7 +85,9 @@ export default class KaitoxPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    this.settings.studioIntroduced ??= !!data;
     this.settings.wechatDrafts = { ...this.settings.wechatDrafts };
     this.settings.wechatSavedEditions = { ...this.settings.wechatSavedEditions };
     this.settings.wechatSavedLayouts = normalizeSavedWechatLayouts(this.settings.wechatSavedLayouts);
@@ -199,22 +218,28 @@ export default class KaitoxPlugin extends Plugin {
     mode: WechatAiMode, source: { title: string; body: string }, config: WechatAiConfig,
     options?: WechatAiLayoutOptions,
   ) {
-    return runWechatAi(mode, source, config, async (request) => {
-      let timer = 0;
-      try {
-        const timeout = new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new Error('AI request timed out')), 90_000);
-        });
-        const response = await Promise.race([
-          requestUrl({ ...request, method: 'POST', contentType: 'application/json', throw: false }),
-          timeout,
-        ]);
-        return { status: response.status, json: response.json };
-      } finally {
-        window.clearTimeout(timer);
-      }
-    }, options);
+    return runWechatAi(mode, source, config, this.aiTransport, options);
   }
+
+  suggestHeadlines(source: { title: string; body: string }, config: WechatAiConfig) {
+    return generateHeadlines(source, config, this.aiTransport);
+  }
+
+  private aiTransport: WechatAiTransport = async (request) => {
+    let timer = 0;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('AI request timed out')), 90_000);
+      });
+      const response = await Promise.race([
+        requestUrl({ ...request, method: 'POST', contentType: 'application/json', throw: false }),
+        timeout,
+      ]);
+      return { status: response.status, json: response.json };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
 
   async testWechatAiConnection(config = this.getWechatAiConfig()) {
     return testWechatAiConnection(config, async (request) => {
@@ -331,8 +356,10 @@ export default class KaitoxPlugin extends Plugin {
     const key = wechatDraftKey(appId, notePath);
     this.wechatBusy = true;
     try {
-      return await sendWechatDraft(client, input, this.settings.wechatDrafts[key],
+      const result = await sendWechatDraft(client, input, this.settings.wechatDrafts[key],
         (binding) => this.saveWechatDraftBinding(key, binding), progress);
+      await this.recordDraft({ time: Date.now(), channel: '公众号', title: input.title, state: result.updated ? '已更新草稿' : '已创建草稿' });
+      return result;
     } finally {
       this.wechatBusy = false;
     }
@@ -357,11 +384,18 @@ export default class KaitoxPlugin extends Plugin {
       new Notice('请先打开一篇 Markdown 笔记。');
       return;
     }
+    for (const { view } of this.app.workspace.getLeavesOfType(VIEW_TYPE_KAITOX)) {
+      if (view instanceof KaitoxView && view.hasDraftOverrides(file)) return view.openPush('x');
+    }
     let resolved: Resolved;
     try {
       resolved = await resolveActiveNote(this.app, file);
     } catch (e) {
       new Notice(`笔记解析失败：${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (file !== this.app.workspace.getActiveFile()) {
+      new Notice('当前笔记已切换，请重新核对后推送。');
       return;
     }
     new PushModal(this.app, this, {

@@ -271,11 +271,17 @@ export function checkMarkdownStyle(markdown: string, opts: StyleCheckOptions = {
   }
 
   // LaTeX 数学公式：公众号会自动转图，但 X 文章不会渲染
-  const mathRe = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|(^|[^\\])\$(?!\s)([^$\n]*?[^\s$\\])\$/g;
+  const mathRe = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|(^|[^\\])\$(?!\s)([^$\n]*?[^\s$\\])\$(?!\d)/g;
   const seenMathLines = new Set<number>();
   while ((m = mathRe.exec(masked))) {
     const rawMatch = m[1] ? m[0].slice(m[1].length) : m[0];
     const matchIndex = m.index + (m[1]?.length ?? 0);
+    // Clipped prose often escapes square brackets around template fields.
+    if (/^\\\[[a-zA-Z]{2,}(?:[ ’'-][a-zA-Z]+)*\\\]$/.test(rawMatch)) {
+      const start = masked.lastIndexOf('\n', matchIndex - 1) + 1;
+      const end = masked.indexOf('\n', matchIndex + rawMatch.length);
+      if (masked.slice(start, end < 0 ? undefined : end).trim() !== rawMatch) continue;
+    }
     // 跳过像 $20 / $1,000 这类价格写法
     if (rawMatch.startsWith('$') && !rawMatch.startsWith('$$')) {
       const inner = m[2] ?? '';

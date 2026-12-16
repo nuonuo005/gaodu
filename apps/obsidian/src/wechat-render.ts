@@ -82,6 +82,7 @@ export function renderWechatPreviewArticle(
   layout: WechatLayout,
   source?: PreviewSource,
   markAi = false,
+  displayTitle?: string,
 ): string {
   const preset = normalizeWechatFormat(layout.format).preset;
   const theme = isWechatTheme(layout.theme) ? layout.theme : 'classic';
@@ -98,7 +99,7 @@ export function renderWechatPreviewArticle(
     : baseTitleFont;
   const titleStyle = titleFontStack ? `font-family:${titleFontStack};color:${palette.ink}` : `color:${palette.ink}`;
   const { html } = renderWechatArticle(body, title, resolveImage, layout, source, markAi);
-  return `<div class="kx-wechat-reading"${surface}><h1 class="kx-wechat-title" data-preset="${preset}" style="${titleStyle}">${escapeWechatHtml(title)}</h1>${html}</div>`;
+  return `<div class="kx-wechat-reading"${surface}><h1 class="kx-wechat-title" data-preset="${preset}" style="${titleStyle}">${escapeWechatHtml(displayTitle ?? title)}</h1>${html}</div>`;
 }
 
 /** Preview, clipboard and draft submission all use this output. */

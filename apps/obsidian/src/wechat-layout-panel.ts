@@ -1,4 +1,5 @@
-import { Notice } from 'obsidian';
+import { chooseAccent } from './accent.js';
+import { Notice, type App } from 'obsidian';
 import {
   isWechatDividerStyle, isWechatFontPair, isWechatH3Style, isWechatHeadingStyle, isWechatHighlightStyle,
   isWechatNumberFont, isWechatNumberStyle, isWechatPreset, isWechatTheme,
@@ -30,6 +31,7 @@ export interface WechatStudioActions {
 }
 
 export interface WechatStudioMount {
+  app: App;
   quickbarEl: HTMLElement;
   drawerEl: HTMLElement;
   scrimEl: HTMLElement;
@@ -246,7 +248,7 @@ export function mountWechatStudio(config: WechatStudioMount): {
     const meta = activeMeta();
     const mod = isModified();
     const resolved = resolveWechatFormat(format);
-    const palette = WECHAT_THEMES[theme];
+    const palette = resolveWechatPalette(theme, resolved.customAccent);
     const fontPairKey = defaultFontPairFor(theme, format);
     const fontSpec = WECHAT_FONT_PAIRS[fontPairKey];
 
@@ -280,7 +282,7 @@ export function mountWechatStudio(config: WechatStudioMount): {
       if (saved.length) {
         const list = pop.createDiv({ cls: 'kx-v4-pop-list' });
         for (const entry of saved) {
-          const ep = WECHAT_THEMES[entry.theme];
+          const ep = resolveWechatPalette(entry.theme, entry.format.customAccent);
           const ef = WECHAT_FONT_PAIRS[defaultFontPairFor(entry.theme, entry.format)];
           const er = resolveWechatFormat(entry.format);
           const isActive = activeCustomName === entry.name;
@@ -357,18 +359,26 @@ export function mountWechatStudio(config: WechatStudioMount): {
       };
     }
 
-    // 2. 5 Quick Palette Dots
+    // 2. Quick themes and custom accent
     const dots = quickbarEl.createDiv({ cls: 'kx-v4-dots', attr: { role: 'group', 'aria-label': '快捷配色' } });
     for (const [id, pal] of Object.entries(WECHAT_THEMES)) {
       const dot = dots.createEl('button', {
         cls: 'kx-v4-dot-btn',
-        attr: { type: 'button', title: pal.label, 'aria-label': pal.label, 'aria-pressed': String(theme === id) },
+        attr: { type: 'button', title: pal.label, 'aria-label': pal.label, 'aria-pressed': String(theme === id && !resolved.customAccent) },
       });
       dot.style.backgroundColor = pal.accent;
       dot.onclick = () => {
-        if (isWechatTheme(id)) updateState({}, id);
+        if (isWechatTheme(id)) updateState({ customAccent: undefined }, id);
       };
     }
+
+    const choose = dots.createEl('button', {
+      cls: 'gd-choose', text: '配色', attr: { type:'button', title:'试色、输入色值或恢复主题色' },
+    });
+    choose.createSpan().style.background = resolved.customAccent ?? '';
+    choose.onclick = () => chooseAccent(config.app, theme, resolved.customAccent, customAccent => {
+      if (choose.isConnected) updateState({ customAccent });
+    });
 
     // 3. Quick Font Size Stepper (12–20px)
     const stepPill = quickbarEl.createDiv({ cls: 'kx-v4-stepper-pill', attr: { role: 'group', 'aria-label': '快捷字号' } });
@@ -674,7 +684,7 @@ export function mountWechatStudio(config: WechatStudioMount): {
       attr: { placeholder: '#176743', maxlength: '7', 'aria-label': '自定义颜色色值' },
     });
     hexInput.value = resolved.customAccent ?? '';
-    picker.oninput = () => {
+    picker.onchange = () => {
       const hex = sanitizeHexColor(picker.value);
       if (hex) updateState({ customAccent: hex });
     };
@@ -906,7 +916,7 @@ export function mountWechatStudio(config: WechatStudioMount): {
   }
 
   function renderCustomFormatCard(entry: SavedWechatLayout): void {
-    const pal = WECHAT_THEMES[entry.theme];
+    const pal = resolveWechatPalette(entry.theme, entry.format.customAccent);
     const resolved = resolveWechatFormat(entry.format);
     const fontSpec = WECHAT_FONT_PAIRS[defaultFontPairFor(entry.theme, entry.format)];
     const isActive = activeCustomName === entry.name;
@@ -916,7 +926,7 @@ export function mountWechatStudio(config: WechatStudioMount): {
     const card = drawerBody.createDiv({ cls: `kx-v4-tpl-card${isActive ? ' is-active' : ''}` });
     const top = card.createDiv({ cls: 'kx-v4-tpl-top' });
     const mini = top.createDiv({ cls: 'kx-v4-tpl-mini' });
-    mini.style.backgroundColor = 'background' in pal ? pal.background : '#ffffff';
+    mini.style.backgroundColor = pal.background ?? '#ffffff';
     mini.style.borderColor = pal.border;
     const glyph = mini.createSpan({ cls: 'kx-v4-tpl-mini-glyph', text: '永' });
     glyph.style.color = pal.accent;

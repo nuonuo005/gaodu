@@ -2,19 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DraftListItem } from '@kaitox/relay-protocol';
 import { getRelayClient, getSettings } from './xsession.js';
-import { runRelayUploadFlow, uploadErrorMessage } from './upload-flow.js';
+import { UploadSteps } from './upload-steps.js';
+import { ReviewRequired, runRelayUploadFlow, uploadErrorMessage } from './upload-flow.js';
 import { AlertIcon, CheckIcon, CloseIcon, LogoIcon, RefreshIcon } from './icons.js';
 
 const AUTO_UPLOAD_PARAM = 'kaitoxAutoUpload';
 const DRAFT_ID_PARAM = 'kaitoxDraftId';
 
-type AutoPhase = 'uploading' | 'success' | 'error';
+type AutoPhase = 'uploading' | 'success' | 'error' | 'warning';
 
 interface AutoState {
   phase: AutoPhase;
   title?: string;
   message: string;
   restId?: string;
+  review?: boolean;
 }
 
 let host: HTMLElement | null = null;
@@ -67,7 +69,7 @@ export function maybeStartAutoUploadFromUrl(): void {
 }
 
 function AutoUploadModal({ draftId, onClose }: { draftId: string | null; onClose: () => void }) {
-  const [state, setState] = useState<AutoState>({ phase: 'uploading', message: '正在连接 relay…' });
+  const [state, setState] = useState<AutoState>({ phase: 'uploading', message: '正在连接本地中继…' });
   const started = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
@@ -78,7 +80,7 @@ function AutoUploadModal({ draftId, onClose }: { draftId: string | null; onClose
 
   const navigateToRestId = useCallback((restId: string) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => location.assign(`/compose/articles/edit/${restId}`), 700);
+    timer.current = window.setTimeout(() => location.assign(`/compose/articles/edit/${encodeURIComponent(restId)}`), 700);
   }, []);
 
   const run = useCallback(async () => {
@@ -88,24 +90,13 @@ function AutoUploadModal({ draftId, onClose }: { draftId: string | null; onClose
       return;
     }
 
-    setState({ phase: 'uploading', message: '正在连接 relay…' });
+    setState({ phase: 'uploading', message: '正在连接本地中继…' });
     try {
       const client = await getRelayClient();
       await client.health();
       setState({ phase: 'uploading', message: '正在查找草稿…' });
       const item = (await client.listDrafts()).find((d) => d.id === draftId) as DraftListItem | undefined;
-      if (!item) throw new Error(`relay 中找不到草稿：${draftId}`);
-      if (item.status === 'done') {
-        const bundle = await client.getDraft(draftId);
-        if (bundle.restId) {
-          setState({ phase: 'success', title: item.title, restId: bundle.restId, message: '草稿已上传，正在打开编辑页…' });
-          navigateToRestId(bundle.restId);
-        } else {
-          setState({ phase: 'success', title: item.title, message: '草稿已上传，但 relay 没有记录 rest_id。请到文章列表查看。' });
-        }
-        return;
-      }
-
+      if (!item) throw new Error(`本地队列中找不到草稿：${draftId}`);
       const result = await runRelayUploadFlow({
         id: draftId,
         client,
@@ -113,24 +104,12 @@ function AutoUploadModal({ draftId, onClose }: { draftId: string | null; onClose
         onProgress: (message) => setState((s) => ({ ...s, phase: 'uploading', title: s.title || item.title, message })),
       });
 
-      const skipped = result.skippedImages.length ? `（跳过 ${result.skippedImages.length} 张图）` : '';
-      if (result.restId) {
-        setState({
-          phase: 'success',
-          title: item.title,
-          restId: result.restId,
-          message: `已创建草稿${skipped}，正在打开编辑页…`,
-        });
-        navigateToRestId(result.restId);
-      } else {
-        setState({
-          phase: 'success',
-          title: item.title,
-          message: `已创建草稿${skipped}，但未取到 rest_id。请到文章列表查看。`,
-        });
-      }
+      const warning = result.warning || (!result.restId ? '未找到编辑页编号，请去 X 文章列表确认。' : '');
+      setState({ phase: warning ? 'warning' : 'success', title: item.title, restId: result.restId,
+        message: warning || '草稿已保存，正在打开 X 编辑页…' });
+      if (!warning && result.restId) navigateToRestId(result.restId);
     } catch (err) {
-      setState({ phase: 'error', message: `上传失败：${uploadErrorMessage(err)}` });
+      setState(s => ({ ...s, phase: 'error', review: err instanceof ReviewRequired, message: uploadErrorMessage(err) }));
     }
   }, [draftId, navigateToRestId]);
 
@@ -153,20 +132,26 @@ function AutoUploadModal({ draftId, onClose }: { draftId: string | null; onClose
           {state.phase === 'uploading' ? <LogoIcon size={34} /> : state.phase === 'success' ? <CheckIcon size={24} /> : <AlertIcon size={24} />}
         </div>
         <div className="kx-auto-title">
-          {state.phase === 'success' ? '自动上传完成' : state.phase === 'error' ? '自动上传失败' : '正在自动上传'}
+          {state.phase === 'success' ? '自动上传完成' : state.phase === 'error' ? '上传已暂停' : state.phase === 'warning' ? '请核对草稿' : '正在上传到 X'}
         </div>
         {state.title && <div className="kx-auto-draft">{state.title}</div>}
-        <div className="kx-auto-message">{state.message}</div>
+        {busy && <UploadSteps message={state.message} />}
+        <div className="kx-auto-message" role="status">{state.message}</div>
         <div className="kx-auto-id">{draftId ? `ID ${draftId}` : '未提供草稿 ID'}</div>
+        {state.phase === 'warning' && <div className="kx-auto-actions">
+          <button className="kx-auto-primary" type="button" onClick={() => state.restId ? navigateToRestId(state.restId) : onClose()}>
+            {state.restId ? '打开原草稿' : '查看文章列表'}
+          </button>
+        </div>}
         {state.phase === 'error' && (
           <div className="kx-auto-actions">
             <button className="kx-auto-secondary" type="button" onClick={openDraftBox}>
               打开草稿箱
             </button>
-            <button className="kx-auto-primary" type="button" onClick={() => void run()}>
+            {!state.review && <button className="kx-auto-primary" type="button" onClick={() => void run()}>
               <RefreshIcon size={16} />
               重试
-            </button>
+            </button>}
           </div>
         )}
       </div>

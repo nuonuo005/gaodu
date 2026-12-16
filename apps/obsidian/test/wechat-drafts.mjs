@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 const { outputFiles } = await build({
   stdin: {
     contents: `
+      export * from './src/session-drafts.ts';
       export * from './src/wechat-api.ts';
       export * from './src/wechat-drafts.ts';
       export * from './src/wechat-render.ts';
@@ -23,12 +24,12 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
-  WechatClient, WechatApiError, sendWechatDraft, renderWechatArticle, runWechatAi, resolveWechatAiUrl,
+  SessionDrafts, WechatClient, WechatApiError, sendWechatDraft, renderWechatArticle, runWechatAi, resolveWechatAiUrl,
   renderWechatPreviewArticle, getSuggestedWechatEdition, makeSavedWechatLayout, normalizeSavedWechatLayouts,
   readWechatChapters, suggestWechatSectionStyles,
   extractWechatFormulas, wechatFormulaSvg, wechatSourceHash, prepareWechatImage, sniffWechatImageMime,
   applySelectedPolishChanges, applySelectedReviewIssues, applySelectedWechatLayout, collectWechatParagraphExcerpts,
-  diffWechatText, describeWechatLayoutDiff, testWechatAiConnection,
+  diffWechatText, describeWechatLayoutDiff, testWechatAiConnection, generateHeadlines,
   WECHAT_FONT_PAIRS, WECHAT_NUMBER_FONTS, WECHAT_NUMBER_STYLES, WECHAT_THEMES, WECHAT_AI_PROMPT_PRESETS,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
@@ -637,3 +638,44 @@ const selectiveReview = applySelectedReviewIssues(
 );
 assert.match(selectiveReview, /非常十分/);
 console.log('WeChat diagnostics: image sniffing, filename sanitization, 40164 IP extraction, custom prompts, partial layout adoption, rich typography/components, AI review, and AI connection test passed.');
+
+{
+  const source = { title: '原题', body: '甲'.repeat(10000) };
+  const config = { baseUrl: 'http://localhost:3090/v1', model: 'local' };
+  const answer = { titles: ['角度一', '角度二', '角度三'], digest: '简短介绍' };
+  const reply = value => async request => {
+    const payload = JSON.parse(request.body);
+    assert.equal(JSON.parse(payload.messages[1].content).body.length, 8000);
+    return { status: 200, json: { choices: [{ message: { content: JSON.stringify(value) } }] } };
+  };
+  assert.deepEqual(await generateHeadlines(source, config, reply(answer)), answer);
+  await assert.rejects(generateHeadlines(source, config, reply({ ...answer, titles: [] })));
+  await assert.rejects(generateHeadlines(source, config, reply({ ...answer, digest: '字'.repeat(121) })));
+  const preview = renderWechatPreviewArticle('# 原题\n\n正文', '原题', () => undefined,
+    { theme: 'classic' }, undefined, false, '<新题>');
+  assert(!preview.includes('原题'));
+  assert(preview.includes('&lt;新题&gt;'));
+  assert.equal(source.body.length, 10000);
+  console.log('Studio headlines: payload cap, validation, title substitution and escaping passed.');
+}
+
+{
+  const cache = new SessionDrafts(2, 24);
+  const draft = { source: 'v1', layout: { theme: 'classic' }, edits: new Map(), undo: [], redo: [] };
+  const a = {}, b = {}, c = {};
+  assert(cache.save(a, draft));
+  assert(cache.save(b, draft));
+  assert(cache.save(c, draft));
+  assert(!cache.has(a));
+  assert.equal(cache.take(b, 'changed'), null);
+  assert.equal(cache.take(b, 'v1'), undefined);
+  assert.equal(cache.take(c, 'v1'), draft);
+  assert(!cache.save(a, { ...draft, body: 'x'.repeat(30) }));
+  const asset = { bytes: new Uint8Array(18) };
+  assert(cache.save(a, { ...draft, cover: asset, edits: new Map([['a', asset]]) }));
+  assert(cache.save(b, draft));
+  assert(!cache.has(a));
+  cache.clear();
+  assert(!cache.has(b));
+  console.log('Studio session drafts: identity, stale sources, byte limits and eviction passed.');
+}

@@ -9,7 +9,7 @@
  * bundle.markdown 已由上传端按 mode 处理完（plaintext 已降级），这里无需再转换；
  * 唯一的额外变换是 mermaid 围栏：默认渲染成 PNG 走图片通道（X 没有 mermaid 支持）。
  */
-import { publishXArticle, extractMermaidBlocks, mediaKindFromMime } from '@kaitox/x-article';
+import { publishXArticle, collectImageSources, extractMermaidBlocks, mediaKindFromMime } from '@kaitox/x-article';
 import type { ImageFetcher, CoverFetcher } from '@kaitox/x-article';
 import type { DraftBundle, HttpRelayClient } from '@kaitox/relay-protocol';
 import { readCt0, getSettings } from './xsession.js';
@@ -18,19 +18,26 @@ import { renderMermaidPng } from './mermaid-render.js';
 export interface UploadResult {
   restId?: string;
   skippedImages: string[];
+  warning?: string;
 }
 
 export async function uploadDraft(
   draft: DraftBundle,
   client: HttpRelayClient,
-  onProgress?: (message: string) => void,
+  onProgress: (message: string) => void,
+  beforeCreate: () => Promise<void>,
+  afterCreate: (id: string) => Promise<void>,
 ): Promise<UploadResult> {
   const ct0 = readCt0();
-  if (!ct0) throw new Error('读取不到 ct0——请确认当前已登录 x.com 再试。');
+  if (!ct0) throw new Error('请先登录要保存草稿的 X 账号，再重试。');
   const { queryId, coverQueryId } = await getSettings();
 
   // mermaid 围栏 → 图片引用；先串行预渲染，语法错误在上传前就报清楚（不半途丢图）。
   const { markdown, blocks: mermaidBlocks } = extractMermaidBlocks(draft.markdown);
+  const sources = collectImageSources(markdown);
+  const available = new Set([...draft.assets, ...mermaidBlocks].map(a => a.src));
+  const missing = sources.flatMap((src, i) => available.has(src) ? [] : [i+1]);
+  if (missing.length) throw new Error('正文缺少第 ' + missing.slice(0,8).join('、') + ' 项素材。请在原稿修复引用后重新入队。');
   const mermaidPngBySrc = new Map<string, { bytes: Uint8Array; mimeType: string }>();
   for (let i = 0; i < mermaidBlocks.length; i++) {
     onProgress?.(`正在渲染 mermaid 图 ${i + 1}/${mermaidBlocks.length}…`);
@@ -47,6 +54,7 @@ export async function uploadDraft(
     const asset = draft.assets.find((a) => a.src === src);
     if (!asset) throw new Error(`草稿包内找不到图片资源：${src}`);
     const bytes = await client.getAsset(draft.id, asset.fileName);
+    if (!bytes.byteLength) throw new Error('素材为空。');
     if (mediaKindFromMime(asset.mime) !== 'video') return { bytes, mimeType: asset.mime };
     return { bytes, mimeType: asset.mime, videoDurationMs: await readVideoDurationMs(bytes, asset.mime) };
   };
@@ -67,12 +75,16 @@ export async function uploadDraft(
       articleDraftCreateQueryId: queryId,
       updateCoverMediaQueryId: coverQueryId,
     },
+    requireAllMedia: true,
+    retryTransientMedia: true,
+    beforeCreate,
+    afterCreate,
     fetchImage,
     fetchCover,
     // 各阶段映射成人话，实时刷新详情面板的提示行。
     onProgress: (p) => {
       if (p.stage === 'images') {
-        if (p.total > 0) onProgress?.(`正在上传图片/视频 ${p.done}/${p.total}…`);
+        if (p.total > 0) onProgress?.(`正在处理正文素材 ${p.done}/${p.total}…`);
       } else if (p.stage === 'draft') {
         onProgress?.('正在创建草稿…');
       } else {
@@ -81,7 +93,9 @@ export async function uploadDraft(
     },
   });
 
-  return { restId: result.restId, skippedImages: result.skippedImages };
+  if (!result.restId) throw new Error('X 未返回草稿编号。');
+  return { restId: result.restId, skippedImages: result.skippedImages,
+    warning: cover && !result.coverMediaId ? '正文已保存，封面设置失败。请打开原草稿补封面，无需重新上传。' : undefined };
 }
 
 /**

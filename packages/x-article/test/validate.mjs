@@ -325,6 +325,17 @@ check(
   '纯价格 $20 到 $50 不误报 math-formula',
   !checkMarkdownStyle('这件商品售价 $20 到 $50 元。\n').issues.some((i) => i.rule === 'math-formula'),
 );
+check(
+  '美元范围和中文报价不误报，保留同一行的公式提示',
+  checkMarkdownStyle('$500–$1,500，另收$20/月，折后$15。公式 $2x+1$').issues
+    .filter(i => i.rule === 'math-formula').map(i => i.excerpt).join() === '$2x+1$',
+);
+check(
+  '网页剪藏的占位词不误报，独立公式和带运算符的公式仍提示',
+  checkMarkdownStyle(String.raw`Choose \[trade\] or \[type of business\].
+\[abc\]
+公式 \[x^2 + y\]`).issues.filter(i => i.rule === 'math-formula').map(i=>i.line).join() === '2,3',
+);
 const sanitizedX = sanitizeForXArticle(compatSample);
 check(
   'sanitizeForXArticle 正确清理 Callout / 高亮 / 双链 / 宽表 / 任务嵌套列表',

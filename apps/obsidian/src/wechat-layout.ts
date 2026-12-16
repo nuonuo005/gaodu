@@ -417,6 +417,7 @@ export function normalizeSavedWechatLayouts(value: unknown): SavedWechatLayout[]
 }
 
 export interface SavedWechatEdition {
+  headline?: { title: string; digest: string } | null;
   sourceHash: string;
   body: string;
   layout: WechatLayout;

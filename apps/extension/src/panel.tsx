@@ -12,7 +12,8 @@ import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DraftListItem, DraftStatus, HttpRelayClient, StyleReport } from '@kaitox/relay-protocol';
 import { getRelayClient, getSettings } from './xsession.js';
-import { runRelayUploadFlow, uploadErrorMessage } from './upload-flow.js';
+import { UploadSteps } from './upload-steps.js';
+import { ReviewRequired, runRelayUploadFlow, uploadErrorMessage } from './upload-flow.js';
 import product from '../../../branding/product.json';
 import {
   CheckIcon,
@@ -100,6 +101,7 @@ type ConnState = 'ok' | 'down' | 'error';
 
 interface UploadState {
   phase: 'uploading' | 'error' | 'success';
+  restId?: string;
   message: string;
 }
 
@@ -281,11 +283,15 @@ function PanelApp({ btnHost }: { btnHost: HTMLElement }) {
   const safePage = Math.min(page, totalPages); // 列表缩水时页码自动收敛
   const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const selected = items.find((d) => d.id === selectedId) ?? null;
+  const selectedStatus = selected?.status;
+  useEffect(() => {
+    if (selectedId && selectedStatus) bundles.invalidate(selectedId);
+  }, [selectedId, selectedStatus, bundles]);
   const actionableCount = conn === 'ok' ? items.filter((d) => d.status !== 'done').length : 0;
 
   /** 上传流程：共享 relay 生命周期 → 成功后跳编辑页。 */
   const doUpload = useCallback(
-    async (id: string) => {
+    async (id: string, reviewed = false): Promise<void> => {
       const client = clientRef.current;
       if (!client) return;
       setUploads((u) => ({ ...u, [id]: { phase: 'uploading', message: '正在准备上传…' } }));
@@ -296,26 +302,26 @@ function PanelApp({ btnHost }: { btnHost: HTMLElement }) {
         const result = await runRelayUploadFlow({
           id,
           client,
+          reviewed,
           onBundle: (bundle) => bundles.seed(bundle),
           onProgress: (message) => {
             setUploads((u) => ({ ...u, [id]: { phase: 'uploading', message } }));
           },
         });
 
-        const skipped = result.skippedImages.length ? `（跳过 ${result.skippedImages.length} 张图）` : '';
-        if (result.restId) {
-          setUploads((u) => ({ ...u, [id]: { phase: 'success', message: `已创建草稿${skipped}，正在打开…` } }));
-          setTimeout(() => location.assign(`/compose/articles/edit/${result.restId}`), 600);
-        } else {
-          setUploads((u) => ({
-            ...u,
-            [id]: { phase: 'success', message: `已创建草稿${skipped}（未取到 rest_id，请到文章列表查看）。` },
-          }));
-          void refresh();
+        const message = result.warning || (result.restId ? '草稿已保存，正在打开…' : '请在 X 文章列表核对草稿。');
+        setUploads(u => ({ ...u, [id]: { phase: 'success', message, restId: result.restId } }));
+        if (result.restId && !result.warning) setTimeout(() => location.assign('/compose/articles/edit/' + result.restId), 600);
+        setTab('all');
+      } catch (err) {
+        const message = uploadErrorMessage(err);
+        setUploads(u => ({ ...u, [id]: { phase: 'error', message } }));
+        setTab('all');
+        if (err instanceof ReviewRequired && !reviewed && window.confirm(message + '\n\n已确认 X 中没有这篇文章，且没有其他设备正在上传？点击确定将重新创建。')) {
+          return doUpload(id, true);
         }
-      } catch (err: any) {
-        const msg = uploadErrorMessage(err);
-        setUploads((u) => ({ ...u, [id]: { phase: 'error', message: `上传失败：${msg}` } }));
+      } finally {
+        bundles.invalidate(id);
         void refresh();
       }
     },
@@ -643,6 +649,7 @@ function DetailView({
   // 与统计卡「通过」同口径：只列 error/warning，info 不打扰。
   const fmtIssues = (bundle?.styleReport?.issues ?? []).filter((i) => i.severity !== 'info');
   const uploading = uploadState?.phase === 'uploading';
+  const editId = uploadState?.restId ?? bundle?.restId;
 
   const doCopy = async () => {
     if (!bundle) return;
@@ -717,6 +724,8 @@ function DetailView({
       text: uploadState.message,
       kind: uploadState.phase === 'error' ? 'error' : uploadState.phase === 'success' ? 'ok' : 'info',
     };
+  } else if (status === 'done' && bundle?.error) {
+    note = { text: bundle.error, kind: 'info' };
   } else if (status === 'failed') {
     note = { text: `上一次上传失败${bundle?.error ? `：${bundle.error}` : ''}`, kind: 'error' };
   }
@@ -749,7 +758,7 @@ function DetailView({
               className="kx-icon-btn34 kx-icon-danger"
               type="button"
               title={delPhase === 'deleting' ? '删除中…' : '删除草稿'}
-              disabled={disabled || uploading || delPhase === 'deleting'}
+              disabled={disabled || status === 'uploading' || delPhase === 'deleting'}
               onClick={() => setDelPhase('confirm')}
             >
               <TrashIcon size={17} />
@@ -778,7 +787,7 @@ function DetailView({
             <button
               className="kx-cover-add"
               type="button"
-              disabled={disabled || coverBusy}
+              disabled={disabled || coverBusy || status === 'uploading'}
               onClick={() => coverInputRef.current?.click()}
             >
               <ImageIcon size={16} /> {coverBusy ? '上传中…' : '上传封面'}
@@ -797,7 +806,7 @@ function DetailView({
               <button
                 className="kx-cover-swap"
                 type="button"
-                disabled={disabled || coverBusy}
+                disabled={disabled || coverBusy || status === 'uploading'}
                 onClick={() => coverInputRef.current?.click()}
               >
                 {coverBusy ? '上传中…' : '更换封面'}
@@ -882,8 +891,13 @@ function DetailView({
       </div>
 
       <div className="kx-actions">
-        {note && <div className={`kx-note kx-note-${note.kind}`}>{note.text}</div>}
-        {(status === 'pending' || status === 'failed' || uploading) && (
+        {uploading && <UploadSteps message={uploadState.message} />}
+        {editId && <button type="button" className="kx-btn-primary"
+          onClick={() => location.assign('/compose/articles/edit/' + encodeURIComponent(editId))}>打开 X 草稿</button>}
+        {status === 'uploading' && !uploading && <button type="button" className="kx-btn-gray"
+          disabled={disabled} onClick={onUpload}>检查并恢复</button>}
+        {note && <div role="status" className={`kx-note kx-note-${note.kind}`}>{note.text}</div>}
+        {!editId && (status === 'pending' || status === 'failed' || uploading) && (
           <button
             className="kx-btn-primary"
             type="button"

@@ -18,6 +18,7 @@ import type { AssetMeta } from '@kaitox/x-article';
 import type { DraftAssetInput } from '@kaitox/relay-protocol';
 
 export interface Resolved {
+  sourceKey: string;
   title: string;
   author?: string;
   digest?: string;
@@ -112,7 +113,9 @@ export async function resolveActiveNote(app: App, file: TFile): Promise<Resolved
 
   const title = fmTitle || deriveTitle(work) || file.basename;
   const sourceLineOffset = raw.slice(0, raw.length - body.length).match(/\r\n?|\n/g)?.length ?? 0;
-  return { title, author: fields.author, digest: fields.digest, body: work, sourceLineOffset, assets, assetMap, unresolved, cover };
+  // Compare original paths too, since normalization can collapse distinct file names.
+  const sourceKey = JSON.stringify([title, body, fields.digest, work, assets.map(a => a.src)]);
+  return { sourceKey, title, author: fields.author, digest: fields.digest, body: work, sourceLineOffset, assets, assetMap, unresolved, cover };
 }
 
 /** 把一张图片文件读成封面资产（'__cover__' 哨兵）。支持 [[wiki]]、相对路径、http(s)。 */

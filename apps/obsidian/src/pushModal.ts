@@ -4,10 +4,12 @@
  * 推送完成即展示成功态。Chrome 扩展随后在已登录的 x.com 会话里接力创建草稿。这里不做
  * 账号选择/服务端定时（架构不支持）。
  */
-import { Modal, setIcon, type App } from 'obsidian';
-import { sanitizeForXArticle, toPlaintextMarkdown } from '@kaitox/x-article';
+import { Modal, Notice, setIcon, type App } from 'obsidian';
+import { receipt } from './x-receipt.js';
+import { collectImageSources, sanitizeForXArticle, toPlaintextMarkdown } from '@kaitox/x-article';
 import type { DraftAssetInput, DraftKind, DraftMode, StyleReport } from '@kaitox/relay-protocol';
 import type KaitoxPlugin from './main.js';
+import { compareVersions } from './studio.js';
 import { openXComposer } from './view.js';
 
 const AUTO_FIX_WARNING_RULES = new Set([
@@ -15,7 +17,10 @@ const AUTO_FIX_WARNING_RULES = new Set([
 ]);
 const AUTO_FIX_ANY_RULES = new Set([...AUTO_FIX_WARNING_RULES, 'table', 'task-list']);
 
+const sending = new WeakMap<KaitoxPlugin, Set<string>>();
+
 export interface PushContext {
+  adjusted?: boolean;
   kind: DraftKind;
   channelLabel: string;
   title: string;
@@ -29,6 +34,15 @@ export interface PushContext {
 }
 
 export class PushModal extends Modal {
+  private watch?: number;
+  private closed = false;
+  private acknowledgedId?: string;
+  private recent() {
+    return this.plugin.settings.draftEvents?.find(event =>
+      event.channel === 'X' && event.title === this.ctx.title && event.id &&
+      Date.now() >= event.time && Date.now() - event.time < 10 * 60_000);
+  }
+
   private mode: DraftMode = 'rich';
   private autoSanitize = false;
   private convertAllTables = false;
@@ -51,6 +65,8 @@ export class PushModal extends Modal {
   }
 
   onClose(): void {
+    window.clearTimeout(this.watch);
+    this.closed = true;
     this.contentEl.empty();
   }
 
@@ -58,7 +74,7 @@ export class PushModal extends Modal {
   private needsConfirm(): boolean {
     const hasIssues = (this.ctx.report?.issues.length ?? 0) > 0;
     const noCover = !this.ctx.cover;
-    return hasIssues || noCover;
+    return hasIssues || noCover || this.ctx.unresolved.length > 0 || !!this.ctx.adjusted || !!this.recent();
   }
 
   /** 推送前确认清单：逐条列出样式问题、缺封面、未解析引用，让用户确认后再推送。 */
@@ -69,16 +85,33 @@ export class PushModal extends Modal {
 
     const head = box.createDiv({ cls: 'kx-confirm-head' });
     const hic = head.createSpan({ cls: 'kx-ic kx-confirm-ic' });
-    setIcon(hic, 'alert-triangle');
+    const recent = this.recent();
+    this.acknowledgedId = recent?.id;
+    setIcon(hic, recent ? 'history' : 'list-checks');
     const htxt = head.createDiv();
     htxt.createDiv({ cls: 'kx-confirm-title', text: '推送前确认' });
     htxt.createDiv({
       cls: 'kx-confirm-sub',
-      text: '这篇笔记有几处需要你留意，确认后再推送到草稿箱',
+      text: this.plugin.settings.openXAfterPush
+        ? '入队后将打开 X，浏览器扩展可能自动上传。请核对登录账号。'
+        : '确认后加入本地队列，稍后可在 X 编辑器中上传。',
     });
 
     const scroll = box.createDiv({ cls: 'kx-confirm-body' });
 
+    const summary = scroll.createDiv('gd-push-note');
+    summary.createEl('strong', { text: this.ctx.title });
+    summary.createDiv({ text: this.ctx.assets.length + ' 个正文附件 · ' +
+      (this.ctx.cover ? '封面 ' + this.ctx.cover.fileName : '无封面') });
+    if (this.ctx.assets.length) {
+      const files = summary.createEl('details');
+      const bytes = this.ctx.assets.reduce((n,a) => n + a.bytes.length, 0);
+      files.createEl('summary',{ text: '核对正文素材 · ' + (bytes / 1048576).toFixed(2) + ' MB' });
+      this.ctx.assets.forEach((a,i) => files.createDiv({ text: (i+1) + '. ' + a.fileName + ' · ' + Math.ceil(a.bytes.length/1024) + ' KB' }));
+    }
+    if (this.ctx.adjusted) summary.createDiv({ text: '本次包含工作台临时调整。' });
+    if (recent) summary.createDiv({ cls: 'gd-repeat', text: '同名文章在 ' + new Date(recent.time).toLocaleTimeString() +
+      ' 已入队。继续会创建另一份队列记录，可先返回查看发稿历史。' });
     const c = this.ctx.report?.counts ?? { error: 0, warning: 0, info: 0 };
     const chips = scroll.createDiv({ cls: 'kx-chips' });
     if (!this.ctx.cover) chips.createSpan({ cls: 'kx-chip is-warn', text: '未设置封面' });
@@ -120,9 +153,9 @@ export class PushModal extends Modal {
       const txt = row.createDiv({ cls: 'kx-issue-txt' });
       txt.createDiv({
         cls: 'kx-issue-msg',
-        text: `${this.ctx.unresolved.length} 个引用解析不到，将被跳过`,
+        text: `${this.ctx.unresolved.length} 个引用未解析，请修复正文缺图后再入队`,
       });
-      txt.createDiv({ cls: 'kx-issue-meta', text: this.ctx.unresolved.join(' · ') });
+      txt.createDiv({ cls: 'kx-issue-meta', text: this.ctx.unresolved.map(ref => ref.split(/[?#]/)[0]).join(' · ') });
     }
 
     const rules = new Set((this.ctx.report?.issues ?? []).map((i) => i.rule));
@@ -151,6 +184,10 @@ export class PushModal extends Modal {
         tableCb.onchange = () => { this.convertAllTables = tableCb!.checked; };
       }
 
+      const inspect = compatBox.createEl('button', { text: '对照清理前后', attr: { type: 'button' } });
+      inspect.onclick = () => compareVersions(this.app, [
+        ['原稿', this.ctx.body], ['兼容清理后', this.cleanedBody()],
+      ]);
       mainCb.onchange = () => {
         this.autoSanitize = mainCb.checked;
         if (tableCb) tableCb.disabled = !this.autoSanitize;
@@ -166,7 +203,7 @@ export class PushModal extends Modal {
     const cic = confirm.createSpan({ cls: 'kx-ic' });
     setIcon(cic, 'send');
     const syncConfirmLabel = () => {
-      confirmText.setText(this.autoSanitize ? '自动兼容清理并推送' : '仍然原样推送');
+      confirmText.setText(recent ? '确认再次入队' : this.autoSanitize ? '清理格式并入队' : '确认加入队列');
     };
     syncConfirmLabel();
     confirm.onclick = () => void this.doPush();
@@ -180,19 +217,48 @@ export class PushModal extends Modal {
     const ic = spin.createSpan({ cls: 'kx-spin' });
     setIcon(ic, 'loader-2');
     box.createDiv({ cls: 'kx-success-title', text: '推送中…' });
-    box.createDiv({ cls: 'kx-success-sub', text: '正在把草稿推送到本地 relay 队列' });
+    box.createDiv({ cls: 'kx-success-sub', text: '正在加入本地队列' });
   }
 
   private async doPush(): Promise<void> {
+    const active = sending.get(this.plugin) ?? new Set<string>();
+    const key = this.ctx.notePath;
+    if (active.has(key)) {
+      new Notice('这篇笔记正在入队，请勿重复操作。');
+      this.close();
+      return;
+    }
+    const id = this.recent()?.id;
+    if (id && id !== this.acknowledgedId) { this.renderConfirm(); return; }
+    sending.set(this.plugin, active);
+    active.add(key);
+    try { await this.enqueue(); }
+    finally { active.delete(key); }
+  }
+
+  private cleanedBody(): string {
+    return sanitizeForXArticle(this.ctx.body, { convertWideTables: true, convertAllTables: this.convertAllTables });
+  }
+
+  private async enqueue(): Promise<void> {
     this.renderPushing();
-    const markdown = this.autoSanitize
-      ? sanitizeForXArticle(this.ctx.body, { convertWideTables: true, convertAllTables: this.convertAllTables })
-      : this.mode === 'plaintext'
-        ? toPlaintextMarkdown(this.ctx.body)
-        : this.ctx.body;
     try {
+      const markdown = this.autoSanitize
+        ? this.cleanedBody()
+        : this.mode === 'plaintext' ? toPlaintextMarkdown(this.ctx.body) : this.ctx.body;
+      const sources = collectImageSources(markdown);
+      const assets = new Set(this.ctx.assets.map(a => a.src));
+      const missing = sources.filter(src => !assets.has(src));
+      if (missing.length) {
+        this.renderConfirm();
+        const note = this.contentEl.querySelector<HTMLElement>('.gd-push-note');
+        note?.createDiv({ cls: 'gd-repeat', text: '未入队，请修复正文素材后再试：' +
+          missing.slice(0,5).map(src => src.split(/[?#]/)[0].split('/').pop()).join('、') });
+        return;
+      }
       const client = this.plugin.makeClient();
       await client.health();
+      if (this.closed) return;
       const { id } = await client.postDraft({
         kind: this.ctx.kind,
         title: this.ctx.title,
@@ -204,17 +270,22 @@ export class PushModal extends Modal {
         assets: this.ctx.assets,
         cover: this.ctx.cover,
       });
-      let pending = 1;
+      try {
+        await this.plugin.recordDraft({ time: Date.now(), channel: 'X', title: this.ctx.title, id, state: '曾加入本地队列' });
+      } catch { new Notice('稿件已入队，本机历史记录保存失败。请勿重复入队。'); }
+      let pending: number | undefined;
       try {
         const list = await client.listDrafts();
-        pending = list.filter((d) => d.status === 'pending').length || 1;
+        pending = list.filter((d) => d.status === 'pending').length;
       } catch {
         /* 列表失败不影响成功态 */
       }
+      if (this.closed) { new Notice('稿件已加入本地队列，未打开 X。'); return; }
       this.renderSuccess(pending, id);
       if (this.plugin.settings.openXAfterPush) openXComposer(id);
     } catch (e) {
-      this.renderError(errMsg(e));
+      if (!this.closed) this.renderError(errMsg(e));
+      else new Notice('未确认入队结果，请先检查发稿历史。');
     }
   }
 
@@ -237,32 +308,52 @@ export class PushModal extends Modal {
     retry.onclick = () => void this.doPush();
   }
 
-  private renderSuccess(pending: number, draftId: string): void {
+  private renderSuccess(pending: number | undefined, draftId: string): void {
     const { contentEl } = this;
     contentEl.empty();
     const box = contentEl.createDiv({ cls: 'kx-success' });
     const check = box.createDiv({ cls: 'kx-success-check' });
     setIcon(check, 'check');
-    box.createDiv({ cls: 'kx-success-title', text: '已推送到草稿箱' });
-    box.createDiv({
-      cls: 'kx-success-sub',
-      text: '打开 X 文章编辑器，浏览器扩展会在你已登录的账号下创建草稿。已开启自动上传时会立即开始。',
-    });
-    if (this.ctx.unresolved.length) {
-      box.createDiv({ cls: 'kx-success-warn', text: `⚠ ${this.ctx.unresolved.length} 个引用未解析，已跳过` });
-    }
-    box.createDiv({ cls: 'kx-success-queue', text: `队列中 · ${pending} 篇待发布` });
+    const title = box.createDiv({ cls: 'kx-success-title', text: '已加入本地队列', attr: { role: 'status' } });
+    const hint = box.createDiv({ cls: 'kx-success-sub', text: '等待浏览器回执，关闭窗口不会取消队列任务。' });
+    const queue = box.createDiv({ cls: 'kx-success-queue', text: pending === undefined ? '待处理数量暂不可用' : '队列中 · ' + pending + ' 篇待处理' });
+    const stages = box.createDiv('gd-x-track');
+    const steps = ['本地入队','浏览器上传','X 草稿'].map(text => stages.createSpan({ text }));
+    steps[0].addClass('is-on');
 
     const actions = box.createDiv({ cls: 'kx-modal-actions' });
     const done = actions.createEl('button', { cls: 'kx-ghost', text: '完成' });
     done.onclick = () => this.close();
+    const refresh = actions.createEl('button', { cls: 'kx-ghost', text: '刷新状态' });
     const open = actions.createEl('button', { cls: 'kx-primary kx-grow', text: '打开 X 编辑器' });
-    const ic = open.createSpan({ cls: 'kx-ic' });
-    setIcon(ic, 'external-link');
-    open.onclick = () => {
-      openXComposer(draftId);
-      this.close();
+    open.onclick = () => openXComposer(draftId);
+    let tries = 0;
+    const poll = async () => {
+      window.clearTimeout(this.watch);
+      refresh.disabled = true;
+      try {
+        const draft = await this.plugin.makeClient().getDraft(draftId);
+        if (this.closed) return;
+        const info = receipt(draft);
+        title.setText(info.title);
+        hint.setText(info.hint);
+        queue.setText('本地队列编号 · ' + draftId);
+        open.setText(info.label);
+        open.onclick = () => window.open(info.url, '_blank');
+        steps[1].toggleClass('is-on', draft.status === 'uploading' || draft.status === 'done');
+        steps[2].toggleClass('is-on', draft.status === 'done' && !!draft.restId);
+        check.toggleClass('kx-success-check-error',draft.status === 'failed');
+        setIcon(check, draft.status === 'failed' ? 'alert-triangle' : draft.status === 'done' ? 'check' : 'clock');
+        if (draft.status === 'done' || draft.status === 'failed') return;
+      } catch {
+        if (this.closed) return;
+        hint.setText('已入队，暂时无法获取回执。请检查中继后刷新，无需重新入队。');
+      } finally { refresh.disabled = false; }
+      if (++tries < 40) this.watch = window.setTimeout(poll, 3000);
+      else queue.setText('自动刷新已暂停，可手动刷新状态');
     };
+    refresh.onclick = () => { tries = 0; void poll(); };
+    this.watch = window.setTimeout(poll, 1800);
   }
 }
 

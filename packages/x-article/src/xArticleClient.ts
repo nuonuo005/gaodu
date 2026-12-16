@@ -269,6 +269,7 @@ export class XArticleClient {
     };
     const url = `${GRAPHQL_BASE}/${this.coverQueryId}/ArticleEntityUpdateCoverMedia`;
     const raw = await this.postJson(url, JSON.stringify(body), { 'content-type': 'application/json' });
+    if (raw?.errors?.length) throw new Error('X 未接受封面设置。');
     return { raw };
   }
 

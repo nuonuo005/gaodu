@@ -51,6 +51,12 @@ import { mountWechatPhoneFrame } from './vendor/wechat-converter/phone-frame.js'
 import { noteScrollSide } from './scroll-source.js';
 import { extractWechatFormulas, WECHAT_MATH_PREFIX, type WechatFormula } from './wechat-math.js';
 
+import { SessionDrafts } from './session-drafts.js';
+import { articleNavigator, toolMenu, compareVersions, dualPreview, headlines, templateStudio } from './studio.js';
+import { cropCover, imageManager, withImages, type Replacements } from './studio-media.js';
+import { historyDialog, setup } from './studio-status.js';
+import { openGuide, openReview, readingStats, unresolvedRefs } from './workbench-tools.js';
+
 export const VIEW_TYPE_KAITOX = `${product.obsidianId}-publish-view`;
 
 const CHANNELS = [
@@ -73,6 +79,16 @@ export class KaitoxView extends ItemView {
   private wechatStudio?: ReturnType<typeof mountWechatStudio>;
   private wechatWorking?: { body: string; layout?: WechatLayout };
 
+  private rawNote?: Resolved;
+  private sessions = new SessionDrafts<TFile>();
+  private openingPush = false;
+  private edits: Replacements = new Map();
+  private headline?: { title: string; digest: string };
+  private polished?: string;
+  private undo: WechatLayout[] = [];
+  private redo: WechatLayout[] = [];
+  private progress!: HTMLProgressElement;
+  private progressCleanup?: () => void;
   private currentFile: TFile | null = null;
   private resolved: Resolved | null = null;
   private report: StyleReport | null = null;
@@ -108,6 +124,7 @@ export class KaitoxView extends ItemView {
   private busy = false;
 
   // DOM refs
+  private focusButton!: HTMLButtonElement;
   private ctxEl!: HTMLElement;
   private dotEl!: HTMLElement;
   private relayLabel!: HTMLElement;
@@ -170,9 +187,12 @@ export class KaitoxView extends ItemView {
     this.registerInterval(this.healthTimer);
     void this.pingHealth();
     await this.refresh();
+    if (this.plugin.settings.studioIntroduced === false) setup(this.plugin, () => this.openSettings(), true);
   }
 
   async onClose(): Promise<void> {
+    this.sessions.clear();
+    this.progressCleanup?.();
     this.scrollLink?.dispose();
     this.wechatStudio?.dispose();
     this.wechatStudio = undefined;
@@ -231,6 +251,15 @@ export class KaitoxView extends ItemView {
       this.scrollLink?.alignToSource();
     };
 
+    const tool = (title: string, icon: string, run: () => void) => {
+      const button = right.createEl('button', { cls: 'kx-icon-btn', attr: { title, 'aria-label': title } });
+      setIcon(button, icon);
+      button.onclick = run;
+      return button;
+    };
+    this.focusButton = tool('专注预览', 'maximize-2', () => this.focusPreview(!root.hasClass('gd-focus')));
+    this.focusButton.setAttr('aria-pressed', 'false');
+    tool('使用指南', 'circle-help', () => this.guide());
     const gear = right.createEl('button', { cls: 'kx-icon-btn', attr: { 'aria-label': '设置', title: '设置' } });
     setIcon(gear, 'settings');
     gear.onclick = () => this.openSettings();
@@ -238,7 +267,8 @@ export class KaitoxView extends ItemView {
     // context strip
     this.ctxEl = root.createDiv({ cls: 'kx-ctx' });
 
-    // body
+    this.progress = root.createEl('progress', { cls: 'gd-progress', attr: { max: '1', 'aria-label': '阅读进度' } });
+    this.progress.value = 0;
     this.bodyEl = root.createDiv({ cls: 'kx-body' });
 
     const footer = root.createDiv({ cls: 'kx-wechat-footer kx-x-footer' });
@@ -247,7 +277,8 @@ export class KaitoxView extends ItemView {
     this.relayLabel = status.createSpan({ text: '本地中继未连接' });
     const push = footer.createEl('button', { cls: 'kx-wechat-send' });
     setIcon(push.createSpan({ cls: 'kx-ic' }), 'send');
-    push.createSpan({ text: '推送到草稿箱' });
+    push.createSpan({ cls: 'gd-queue-label', text: '加入本地队列' });
+    push.title = '加入队列后由浏览器扩展创建 X 草稿，可能自动打开编辑器并上传';
     push.onclick = () => void this.openPush();
   }
 
@@ -255,9 +286,196 @@ export class KaitoxView extends ItemView {
   // Data / refresh
   // -------------------------------------------------------------------------
 
+  private bindProgress(): void {
+    this.progressCleanup?.();
+    const panel = this.previewScroller();
+    const update = () => {
+      const extent = panel.scrollHeight - panel.clientHeight;
+      this.progress.value = extent > 0 ? panel.scrollTop / extent : 1;
+      this.progress.title = '阅读进度 ' + Math.round(this.progress.value * 100) + '%';
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+    if (this.articleHostEl) observer.observe(this.articleHostEl);
+    panel.addEventListener('scroll', update, { passive: true });
+    panel.addEventListener('load', update, true);
+    this.progressCleanup = () => {
+      observer.disconnect();
+      panel.removeEventListener('scroll', update);
+      panel.removeEventListener('load', update, true);
+    };
+    update();
+  }
+
+  private rememberLayout(): void {
+    this.undo.push(structuredClone(this.getWechatLayout()));
+    if (this.undo.length > 40) this.undo.shift();
+    this.redo = [];
+    this.updateUndo();
+  }
+
+  private updateUndo(): void {
+    for (const [name, stack] of [['undo', this.undo], ['redo', this.redo]] as const) {
+      const button = this.ctxEl.querySelector<HTMLButtonElement>('.gd-' + name);
+      if (button) button.disabled = !stack.length;
+    }
+  }
+
+  private restoreLayout(back: boolean): void {
+    const layout = (back ? this.undo : this.redo).pop();
+    if (!layout) return;
+    (back ? this.redo : this.undo).push(structuredClone(this.getWechatLayout()));
+    this.applyWechatLayout(layout);
+    this.renderBody();
+  }
+
+  private openTemplates(brand = false): void {
+    const file = this.currentFile;
+    templateStudio(this.plugin, this.getWechatLayout(), layout => {
+      if (!file || this.app.workspace.getActiveFile() !== file || this.currentFile !== file) return;
+      this.rememberLayout();
+      this.applyWechatLayout(layout);
+      if (this.channelId === 'wechat') this.renderBody();
+      else this.setChannel('wechat');
+    }, brand);
+  }
+
+  private openTools(): void {
+    const file = this.currentFile;
+    const note = this.resolved;
+    if (!file || !note) return;
+    const valid = () => {
+      const ok = file === this.currentFile && file === this.app.workspace.getActiveFile()
+        && this.resolved?.sourceKey === note.sourceKey;
+      if (!ok) new Notice('原稿已变更，请重新打开工具。');
+      return ok;
+    };
+    const settings = () => this.openSettings();
+    const cover = this.effectiveCover();
+    toolMenu(this.app, [
+      ['columns-2', '双栏预览', '对照 X 与公众号', () => {
+        void this.renderWechatFormulas(this.getWechatNote(note).body, this.renderGen).then(() => {
+          if (valid()) dualPreview(this.app, this.buildArticleHtml('x'), this.buildArticleHtml('wechat'), this.coverUrl);
+        });
+      }],
+      ['list-tree', '文章导航', '目录、搜索与定位', () => {
+        if (this.articleHostEl) articleNavigator(this.app, this.articleHostEl, this.previewScroller());
+      }],
+      ['layout-template', '模板库', '精选与收藏版式', () => this.openTemplates()],
+      ['palette', '品牌定制', '配色、字体与默认样式', () => this.openTemplates(true)],
+      ['images', '图片管理', '排序、替换、压缩', () => imageManager(this.app, this.rawNote ?? note, this.edits, changes => {
+        if (!valid()) return;
+        this.edits = changes;
+        this.resolved = withImages(this.rawNote ?? note, changes);
+        if (this.channelId === 'x') this.report = checkMarkdownStyle(note.body, { assetMap: this.resolved.assetMap });
+        this.rebuildUrls();
+        this.renderBody();
+      })],
+      ['crop', '裁切封面', cover ? '拖动构图与缩放' : '先选择一张封面', () => {
+        if (cover) cropCover(this.app, cover, note, a => { if (valid()) this.setCover(a); });
+        else this.review();
+      }],
+      ['type', '标题与摘要', '手动编辑或 AI 起草', () => {
+        headlines(this.plugin, this.headline?.title ?? note.title, this.getWechatNote(note).body,
+          this.headline?.digest ?? note.digest ?? '', (title, digest) => {
+          if (!valid()) return;
+          this.headline = title ? { title, digest } : undefined;
+          this.renderBody();
+        });
+      }],
+      ['git-compare', '版本对比', '原稿、润色稿与公众号稿', () => {
+        const versions: [string, string][] = [['原稿', note.body]];
+        if (this.polished) versions.push(['最近采纳的润色', this.polished]);
+        const saved = this.plugin.getWechatEdition(file.path);
+        if (saved) versions.push(['已存公众号稿', saved.body]);
+        versions.push(['当前公众号稿', this.getWechatNote(note).body]);
+        compareVersions(this.app, versions);
+      }],
+      ['clipboard-copy', '复制正文', '纯文字，不含图片', async () => {
+        const host = this.articleHostEl;
+        if (!host) return;
+        const copy = host.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('.xp-title,.kx-wechat-title,.kx-x-inline-flag,script,style').forEach(n => n.remove());
+        copy.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,tr,blockquote,br,pre,figcaption').forEach(n => n.after('\n'));
+        copy.querySelectorAll('td,th').forEach(n => n.after('\t'));
+        const text = copy.textContent?.replace(/\n{3,}/g, '\n\n').trim();
+        if (!text) throw new Error('没有可复制的文字。');
+        await navigator.clipboard.writeText(text);
+        new Notice('已复制当前预览的正文文字。');
+      }],
+      ['history', '发稿历史', '查找队列与草稿', () => historyDialog(this.plugin)],
+      ['activity', '环境诊断', '中继、扩展、公众号与 AI', () => setup(this.plugin, settings)],
+      ['compass', '新手向导', '从安装到第一篇文章', () => setup(this.plugin, settings, true)],
+    ]);
+  }
+
+  private focusPreview(active: boolean): void {
+    this.contentEl.toggleClass('gd-focus', active);
+    const title = active ? '退出专注预览' : '专注预览';
+    this.focusButton.title = title;
+    this.focusButton.setAttr('aria-label', title);
+    this.focusButton.setAttr('aria-pressed', String(active));
+    this.focusButton.empty();
+    setIcon(this.focusButton, active ? 'minimize-2' : 'maximize-2');
+    this.xRulePopoverOpen = false;
+    this.wechatStudio?.setOpen(false);
+    this.setContext(this.currentFile);
+  }
+
+  private guide(): void {
+    openGuide(this.app, this.channelId === 'wechat', () => this.openSettings());
+  }
+
+  private review(): void {
+    const note = this.resolved;
+    const file = this.currentFile;
+    if (!note || !file) return;
+    const wx = this.channelId === 'wechat';
+    openReview(this.app, {
+      note: { ...(wx ? this.getWechatNote(note) : note), ...this.headline }, wx, cover: this.effectiveCover(),
+      changedImages: this.edits.size, headline: !!this.headline, override: this.coverOverride, issues: this.report?.issues.length ?? 0,
+      connection: wx ? (this.plugin.hasWechatCredentials() ? '已配置接口，实际连接请在设置中测试。' : '未配置接口，可复制图文到公众号编辑器。')
+        : (this.relayOnline ? (this.plugin.settings.openXAfterPush
+          ? '中继在线。入队后会打开 X，扩展可自动上传。请先核对浏览器登录账号。'
+          : '中继在线。入队后请到 X 编辑器确认草稿。') : '中继未连接，请启动服务并核对地址。'),
+      choose: image => {
+        if (file !== this.currentFile || file !== this.app.workspace.getActiveFile()) return;
+        this.setCover(image && makeCoverAsset(image.bytes, image.mime, image.fileName,
+          new Set(this.resolved?.assets.map(a => a.fileName))));
+      },
+      upload: () => { if (file === this.currentFile) this.coverInput.click(); },
+      settings: () => this.openSettings(),
+      rules: () => {
+        this.xRulePopoverOpen = true;
+        this.xRuleTab = 'issues';
+        this.setContext(this.currentFile);
+      },
+    });
+  }
+
   private scheduleRefresh(delay = 250): void {
     window.clearTimeout(this.refreshTimer);
     this.refreshTimer = window.setTimeout(() => void this.refresh(), delay);
+  }
+
+  private resetEdits(): void {
+    this.edits = new Map();
+    this.headline = undefined;
+    this.polished = undefined;
+    this.undo = [];
+    this.redo = [];
+    this.wechatWorking = undefined;
+  }
+
+  private parkSession(): void {
+    if (!this.currentFile || !this.rawNote || !(this.hasDraftOverrides(this.currentFile) ||
+      this.wechatWorking || this.undo.length || this.redo.length)) return;
+    const kept = this.sessions.save(this.currentFile, {
+      source: this.rawNote.sourceKey, layout: structuredClone(this.getWechatLayout()),
+      body: this.wechatWorking?.body, polished: this.polished, headline: this.headline,
+      cover: this.coverOverride, edits: this.edits, undo: this.undo, redo: this.redo,
+    });
+    if (!kept) new Notice('临时稿超过 48 MB，未在内存中保留。');
   }
 
   private async refresh(): Promise<void> {
@@ -265,37 +483,56 @@ export class KaitoxView extends ItemView {
       this.scheduleRefresh(200);
       return;
     }
-    const file = this.app.workspace.getActiveFile();
-    if (!file || file.extension !== 'md') {
-      this.currentFile = null;
+    const active = this.app.workspace.getActiveFile();
+    const file = active?.extension === 'md' ? active : null;
+    const fileChanged = file !== this.currentFile;
+    if (fileChanged) {
+      this.parkSession();
+      this.currentFile = file;
+      this.rawNote = undefined;
       this.resolved = null;
-      this.wechatWorking = undefined;
       this.report = null;
+      this.xRulePopoverOpen = false;
+      this.coverOverride = undefined;
+      this.resetEdits();
+      this.wechatTheme = this.plugin.settings.wechatDefaultTheme;
+      this.wechatFormat = this.plugin.settings.wechatDefaultFormat;
+    }
+    if (!file) {
+      this.revokeUrls();
       this.resetMermaid('');
       this.setContext(null);
       this.renderEmpty();
       return;
     }
-    const fileChanged = file !== this.currentFile;
-    if (fileChanged) {
-      this.currentFile = file;
-      this.wechatWorking = undefined;
-      this.wechatTheme = this.plugin.settings.wechatDefaultTheme;
-      this.wechatFormat = this.plugin.settings.wechatDefaultFormat;
-      this.coverOverride = undefined; // 换笔记时重置封面覆盖
-    }
     this.busy = true;
     try {
-      const resolved = await resolveActiveNote(this.app, file);
-      if (this.resolved?.body !== resolved.body || this.resolved.title !== resolved.title) {
-        this.wechatWorking = undefined;
+      const raw = await resolveActiveNote(this.app, file);
+      if (this.app.workspace.getActiveFile() !== file) { this.scheduleRefresh(); return; }
+      if (!this.rawNote) {
+        const draft = this.sessions.take(file, raw.sourceKey);
+        if (draft) {
+          this.edits = draft.edits;
+          this.headline = draft.headline;
+          this.coverOverride = draft.cover;
+          this.polished = draft.polished;
+          this.undo = draft.undo;
+          this.redo = draft.redo;
+          if (draft.body !== undefined) this.wechatWorking = { body: draft.body };
+          this.applyWechatLayout(draft.layout);
+          new Notice('已恢复本次会话中的临时稿，请在发送前核对。');
+        } else if (draft === null) new Notice('原稿已变化，已跳过旧临时稿。');
+      } else if (this.rawNote.sourceKey !== raw.sourceKey) {
+        if (this.edits.size || this.headline || this.wechatWorking) new Notice('原稿已变化，已重置临时图片、标题和公众号正文。');
+        this.resetEdits();
       }
+      this.rawNote = raw;
+      const resolved = withImages(raw, this.edits);
       this.resolved = resolved;
       this.report = this.channelId === 'x'
         ? checkMarkdownStyle(resolved.body, { assetMap: resolved.assetMap }) : null;
       this.rebuildUrls();
       this.resetMermaid(resolved.body);
-      this.setContext(file);
       this.renderBody(!fileChanged);
       this.maybeRenderMermaids();
       if (this.channelId === 'wechat') void this.renderWechatFormulas(resolved.body, this.renderGen);
@@ -303,6 +540,7 @@ export class KaitoxView extends ItemView {
       this.resolved = null;
       this.report = null;
       this.resetMermaid('');
+      this.setContext(file);
       this.renderError(errMsg(e));
     } finally {
       this.busy = false;
@@ -358,6 +596,10 @@ export class KaitoxView extends ItemView {
 
   private setContext(file: TFile | null): void {
     this.ctxEl.empty();
+    this.contentEl.toggleClass('gd-no-note', !this.resolved);
+    this.contentEl.querySelector('.gd-queue-label')?.setText(
+      this.plugin.settings.openXAfterPush ? '入队并打开 X' : '加入本地队列',
+    );
     const icon = this.ctxEl.createSpan({ cls: 'kx-ic' });
     setIcon(icon, 'file-text');
     if (!file) {
@@ -365,9 +607,39 @@ export class KaitoxView extends ItemView {
       return;
     }
     this.ctxEl.createSpan({ cls: 'kx-ctx-note', text: file.basename, attr: { title: file.path } });
-    const body = this.resolved?.body ?? '';
-    const words = body.replace(/\s+/g, '').length;
-    this.ctxEl.createSpan({ cls: 'kx-ctx-count', text: `约 ${words.toLocaleString()} 字` });
+    if (!this.resolved) return;
+    const note = this.channelId === 'wechat' ? this.getWechatNote(this.resolved) : this.resolved;
+    const { count, minutes } = readingStats(note.body);
+    this.ctxEl.createSpan({ cls: 'kx-ctx-count', text: '约 ' + count.toLocaleString() + ' 字 · ' + minutes + ' 分钟',
+      attr: { title: '按每分钟 400 字估算阅读时间' } });
+    const adjusted = this.hasDraftOverrides(file);
+    const tools = this.ctxEl.createEl('button', { cls: 'gd-check gd-launch', attr: {
+      title: adjusted ? '有临时调整，发稿前请核对标题和图片' : '创作工具',
+    } });
+    tools.toggleClass('gd-adjusted', adjusted);
+    setIcon(tools.createSpan('kx-ic'), 'layout-grid');
+    tools.createSpan({ text: '创作工具' });
+    tools.onclick = () => this.openTools();
+    if (this.channelId === 'wechat') {
+      const templates = this.ctxEl.createEl('button', { cls: 'gd-check gd-quick-template', text: '模板库' });
+      templates.onclick = () => this.openTemplates();
+      for (const back of [true, false]) {
+        const label = back ? '撤销排版' : '重做排版';
+        const b = this.ctxEl.createEl('button', { cls: 'gd-check gd-' + (back ? 'undo' : 'redo'),
+          attr: { title: label, 'aria-label': label } });
+        setIcon(b.createSpan('kx-ic'), back ? 'undo-2' : 'redo-2');
+        b.onclick = () => this.restoreLayout(back);
+      }
+      this.updateUndo();
+    }
+    const missing = unresolvedRefs(note, this.coverOverride).length;
+    const check = this.ctxEl.createEl('button', {
+      cls: 'gd-check' + (missing ? ' gd-warning' : ''),
+      attr: { title: '发稿检查 · 查看正文附件、选择封面、复制标题' },
+    });
+    setIcon(check.createSpan({ cls: 'kx-ic' }), missing ? 'alert-triangle' : 'list-checks');
+    check.createSpan({ text: missing ? missing + ' 个引用异常' : '发稿检查' });
+    check.onclick = () => this.review();
     if (this.channelId === 'x') {
       this.renderXContextRule(this.ctxEl);
     }
@@ -382,10 +654,10 @@ export class KaitoxView extends ItemView {
 
     const pillCls = badCount > 0 ? 'is-bad' : counts.info > 0 ? 'is-info' : 'is-ok';
     const label = badCount > 0
-      ? `✕ X 不支持 ${badCount} 处 · 规则`
+      ? `格式 · ${badCount} 处待查`
       : counts.info > 0
-        ? `ℹ X 格式提示 ${counts.info} 处 · 规则`
-        : '✓ X 完全兼容 · 规则';
+        ? `格式 · ${counts.info} 条提示`
+        : '格式规则';
 
     const btn = wrap.createEl('button', {
       cls: `kx-x-rule-pill ${pillCls}`,
@@ -516,7 +788,9 @@ export class KaitoxView extends ItemView {
     this.wechatStudio?.dispose();
     this.wechatStudio = undefined;
     this.bodyEl.empty();
+    this.setContext(this.currentFile);
     this.renderPreview();
+    this.bindProgress();
     this.bindScroll();
     if (priorLine !== undefined) this.restorePreviewLine(priorLine);
     else if (priorTop > 1) this.previewScroller().scrollTop = priorTop;
@@ -570,12 +844,16 @@ export class KaitoxView extends ItemView {
       const replace = hero.createEl('button', { cls: 'kx-cover-btn kx-cover-replace', text: '更换封面' });
       replace.onclick = () => this.coverInput.click();
       const remove = hero.createEl('button', { cls: 'kx-cover-btn kx-cover-remove', text: '移除封面' });
-      remove.onclick = () => this.removeCover();
+      remove.onclick = () => this.setCover(null);
     } else {
       const add = hero.createEl('button', { cls: 'kx-cover-add' });
       const ic = add.createSpan({ cls: 'kx-ic' });
       setIcon(ic, 'image-plus');
-      add.createSpan({ text: '上传封面' });
+      add.createSpan({ text: '本地选图' });
+      hero.createSpan({ cls: 'gd-ratio', text: '封面  5∶2' });
+      if (this.resolved?.assets.some(canUseWechatImage)) {
+        hero.createEl('button', { cls: 'kx-cover-add', text: '从正文选' }).onclick = () => this.review();
+      }
       add.onclick = () => this.coverInput.click();
     }
 
@@ -593,7 +871,7 @@ export class KaitoxView extends ItemView {
     this.wechatTheme = layout.theme;
     this.wechatFormat = normalizeWechatFormat(layout.format);
     if (this.wechatWorking) this.wechatWorking.layout = { ...layout, format: this.wechatFormat };
-    else if (layout.sections?.length && this.resolved) {
+    else if ((layout.sections?.length || layout.accents?.length) && this.resolved) {
       this.wechatWorking = { body: this.resolved.body, layout: { ...layout, format: this.wechatFormat } };
     }
   }
@@ -623,6 +901,7 @@ export class KaitoxView extends ItemView {
       if (!used.has(key)) this.formulaAssets.delete(key);
     }
     for (const [index, formula] of formulas.entries()) {
+      if (this.formulaUrls.has(formula.source)) continue;
       try {
         const asset = await this.getFormulaAsset(formula, index);
         if (generation !== this.renderGen) return;
@@ -692,6 +971,7 @@ export class KaitoxView extends ItemView {
     });
     const note = this.resolved && this.getWechatNote(this.resolved);
     this.wechatStudio = mountWechatStudio({
+      app: this.app,
       quickbarEl: quickbarSlot,
       drawerEl: drawer,
       scrimEl: scrim,
@@ -700,6 +980,7 @@ export class KaitoxView extends ItemView {
       chapters: note ? readWechatChapters(note.body, note.title) : [],
       actions: {
         change: (layout) => {
+          this.rememberLayout();
           this.applyWechatLayout(layout);
           window.cancelAnimationFrame(this.wechatLayoutFrame);
           this.wechatLayoutFrame = window.requestAnimationFrame(() => this.refreshArticleHtml());
@@ -773,7 +1054,7 @@ export class KaitoxView extends ItemView {
       attr: { type: 'button', 'aria-expanded': String(this.wechatDraftToolsOpen), 'aria-label': '稿件与封面', title: '稿件与封面' },
     });
     setIcon(toggle.createSpan({ cls: 'kx-ic' }), 'folder-open');
-    toggle.createSpan({ cls: 'kx-draft-label', text: '封面' });
+    toggle.createSpan({ cls: 'kx-draft-label', text: '稿件与封面' });
     const tools = toolbar.createDiv({ cls: 'kx-wechat-draft-tools' });
     tools.hidden = !this.wechatDraftToolsOpen;
     toggle.onclick = () => {
@@ -783,15 +1064,17 @@ export class KaitoxView extends ItemView {
     };
     if (this.coverUrl) {
       tools.createEl('img', { attr: { src: this.coverUrl, alt: '当前封面' } });
-      tools.createEl('button', { text: '移除封面' }).onclick = () => this.removeCover();
+      tools.createEl('button', { text: '移除封面' }).onclick = () => this.setCover(null);
     }
     tools.createEl('button', { text: this.coverUrl ? '更换封面' : '选择本地封面' }).onclick = () => this.coverInput.click();
-    tools.createEl('button', { text: '保存公众号稿' }).onclick = () => void this.saveWechatWorking();
+    tools.createEl('button', { text: '检查与选图' }).onclick = () => this.review();
+    tools.createEl('button', { text: '保存公众号稿', attr: { title: '本地保存正文、标题、摘要和版式。图片调整和封面仅在本次会话暂存' } }).onclick = () => void this.saveWechatWorking();
     if (this.currentFile && this.plugin.getWechatEdition(this.currentFile.path)) {
       tools.createEl('button', { text: '载入已保存稿' }).onclick = () => void this.loadWechatWorking();
     }
     if (this.wechatWorking) {
       tools.createEl('button', { text: '恢复原稿排版' }).onclick = () => {
+        this.rememberLayout();
         this.wechatWorking = undefined;
         this.wechatTheme = this.plugin.settings.wechatDefaultTheme;
         this.wechatFormat = this.plugin.settings.wechatDefaultFormat;
@@ -820,18 +1103,29 @@ export class KaitoxView extends ItemView {
     }
   }
 
+  private async refreshSameNote(): Promise<void> {
+    const file = this.currentFile;
+    const key = this.rawNote?.sourceKey;
+    await this.refreshNow();
+    if (!file || this.currentFile !== file || this.app.workspace.getActiveFile() !== file ||
+        !this.resolved || this.resolved.sourceKey !== key) {
+      throw new Error('笔记已切换或原稿刚刚变更，请核对最新预览后重试。');
+    }
+  }
+
   private async saveWechatWorking(): Promise<void> {
     try {
-      await this.refreshNow();
+      await this.refreshSameNote();
       const original = this.resolved;
       const file = this.currentFile;
       if (!original || !file || this.channelId !== 'wechat') return;
       const layout = this.getWechatLayout();
       const body = this.getWechatNote(original).body;
       const sourceHash = await wechatSourceHash(original.title, original.body);
-      await this.plugin.saveWechatEdition(file.path, { body, layout, sourceHash });
+      if (this.resolved !== original || file !== this.app.workspace.getActiveFile()) throw new Error('预览发生变化，请重试。');
+      await this.plugin.saveWechatEdition(file.path, { body, layout, sourceHash, headline: this.headline ?? null });
       if (this.currentFile === file && this.channelId === 'wechat') this.renderBody();
-      new Notice('公众号稿和版式已保存，可以下次载入。');
+      new Notice('已保存公众号稿和版式。临时封面及图片调整不随稿件保存。');
     } catch (error) {
       new Notice(`保存公众号稿失败：${errMsg(error)}`, 8000);
     }
@@ -839,7 +1133,7 @@ export class KaitoxView extends ItemView {
 
   private async loadWechatWorking(): Promise<void> {
     try {
-      await this.refreshNow();
+      await this.refreshSameNote();
       const original = this.resolved;
       const file = this.currentFile;
       if (!original || !file || this.channelId !== 'wechat') return;
@@ -851,11 +1145,13 @@ export class KaitoxView extends ItemView {
         new Notice('源笔记已修改，已保留旧的公众号稿。请用当前笔记重新生成或恢复对应的原稿版本。', 9000);
         return;
       }
+      this.rememberLayout();
+      if ('headline' in saved) this.headline = saved.headline ? { ...saved.headline } : undefined;
       this.wechatTheme = saved.layout.theme;
       this.wechatFormat = normalizeWechatFormat(saved.layout.format);
       this.wechatWorking = { body: saved.body, layout: { ...saved.layout, format: this.wechatFormat } };
       this.renderBody();
-      new Notice('已载入保存的公众号稿。');
+      new Notice(saved.headline ? '已载入公众号稿，临时标题也会用于 X。' : '已载入保存的公众号稿。');
     } catch (error) {
       new Notice(`载入公众号稿失败：${errMsg(error)}`, 8000);
     }
@@ -863,7 +1159,7 @@ export class KaitoxView extends ItemView {
 
   private async openWechatAi(mode: WechatAiMode): Promise<void> {
     try {
-      await this.refreshNow();
+      await this.refreshSameNote();
       const file = this.currentFile;
       if (!file || !this.resolved || this.channelId !== 'wechat') return;
       const note = this.getWechatNote(this.resolved);
@@ -921,7 +1217,7 @@ export class KaitoxView extends ItemView {
           }
         },
         async (result) => {
-          await this.refreshNow();
+          await this.refreshSameNote();
           if (this.currentFile !== file || !this.resolved || this.channelId !== 'wechat') return false;
           const current = this.getWechatNote(this.resolved);
           if (current.title !== title || current.body !== body ||
@@ -929,6 +1225,8 @@ export class KaitoxView extends ItemView {
           const suggested = result.mode === 'layout'
             ? { body, layout: result.layout }
             : getSuggestedWechatEdition(body, before, result);
+          this.rememberLayout();
+          if (result.mode === 'polish') this.polished = suggested.body;
           this.wechatWorking = suggested;
           this.applyWechatLayout(suggested.layout);
           this.renderBody();
@@ -944,7 +1242,7 @@ export class KaitoxView extends ItemView {
       if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
         throw new Error('当前 Obsidian 版本不支持富文本剪贴板。');
       }
-      const source = this.refreshNow().then(async () => {
+      const source = this.refreshSameNote().then(async () => {
         if (!this.resolved || this.channelId !== 'wechat') throw new Error('请先打开要复制的公众号笔记。');
         const layout = this.getWechatLayout();
         const note = await this.withWechatGraphics(this.getWechatNote(this.resolved));
@@ -1085,8 +1383,8 @@ export class KaitoxView extends ItemView {
   }
 
   /** 正文 HTML：mermaid 提取后的 markdown + 图片/mermaid src 解析（与扩展预览一致）。 */
-  private buildArticleHtml(): string {
-    if (this.channelId === 'wechat' && this.resolved) {
+  private buildArticleHtml(channel = this.channelId): string {
+    if (channel === 'wechat' && this.resolved) {
       const { body, title, assets } = this.getWechatNote(this.resolved);
       const layout = this.getWechatLayout();
       const images = new Set(assets.filter(canUseWechatImage).map((asset) => asset.src));
@@ -1094,11 +1392,11 @@ export class KaitoxView extends ItemView {
         if (source.startsWith(MERMAID_SRC_PREFIX)) return this.mermaidUrls[source] ?? undefined;
         if (source.startsWith(WECHAT_MATH_PREFIX)) return this.formulaUrls.get(source);
         return images.has(source) ? this.imgUrlBySrc[source] : undefined;
-      }, layout, { body: this.resolved.body, lineOffset: this.resolved.sourceLineOffset });
+      }, layout, { body: this.resolved.body, lineOffset: this.resolved.sourceLineOffset }, false, this.headline?.title);
     }
     return renderPreviewHtml(this.previewMarkdown, {
       sourceLineOffset: this.resolved?.sourceLineOffset ?? 0,
-      title: this.resolved?.title,
+      title: this.headline?.title ?? this.resolved?.title,
       resolveImage: (src) => {
         // mermaid：缺键=渲染中（加载中占位），string=就绪，null=渲染失败（跳过占位）。
         if (src.startsWith(MERMAID_SRC_PREFIX)) return this.mermaidUrls[src];
@@ -1164,6 +1462,10 @@ export class KaitoxView extends ItemView {
   private renderEmpty(): void {
     this.scrollLink?.dispose();
     this.scrollLink = undefined;
+    this.progressCleanup?.();
+    this.wechatStudio?.dispose();
+    this.wechatStudio = undefined;
+    this.articleHostEl = null;
     this.bodyEl.empty();
     const box = this.bodyEl.createDiv({ cls: 'kx-empty' });
     const ic = box.createSpan({ cls: 'kx-empty-ic' });
@@ -1173,17 +1475,25 @@ export class KaitoxView extends ItemView {
       cls: 'kx-empty-sub',
       text: this.channelId === 'wechat' ? '这里会预览公众号文章排版' : '这里会实时预览它作为 X 文章的样子',
     });
+    box.createEl('button', { text: '环境诊断' }).onclick = () => setup(this.plugin, () => this.openSettings());
+    box.createEl('button', { text: '发稿历史' }).onclick = () => historyDialog(this.plugin);
+    box.createEl('button', { text: '查看使用指南' }).onclick = () => this.guide();
   }
 
   private renderError(msg: string): void {
     this.scrollLink?.dispose();
     this.scrollLink = undefined;
+    this.progressCleanup?.();
+    this.wechatStudio?.dispose();
+    this.wechatStudio = undefined;
+    this.articleHostEl = null;
     this.bodyEl.empty();
     const box = this.bodyEl.createDiv({ cls: 'kx-empty' });
     const ic = box.createSpan({ cls: 'kx-empty-ic' });
     setIcon(ic, 'alert-triangle');
     box.createDiv({ cls: 'kx-empty-title', text: '解析失败' });
     box.createDiv({ cls: 'kx-empty-sub', text: msg });
+    box.createEl('button', { text: '重新读取' }).onclick = () => void this.refreshNow();
   }
 
   // -------------------------------------------------------------------------
@@ -1192,6 +1502,7 @@ export class KaitoxView extends ItemView {
 
   private setChannel(id: ChannelId): void {
     if (id === this.channelId) return;
+    this.xRulePopoverOpen = false;
     this.channelId = id;
     for (const b of Array.from(this.contentEl.querySelectorAll<HTMLButtonElement>('.kx-seg-btn'))) {
       const selected = b.dataset.channel === id;
@@ -1213,18 +1524,25 @@ export class KaitoxView extends ItemView {
   }
 
   private async onCoverFile(): Promise<void> {
+    const file = this.currentFile;
     const f = this.coverInput.files?.[0];
     this.coverInput.value = '';
     if (!f) return;
-    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await f.arrayBuffer());
+      if (!bytes.length) throw new Error('文件为空');
+    } catch (error) {
+      new Notice('封面读取失败，请重新选择。' + errMsg(error));
+      return;
+    }
+    if (!file || file !== this.currentFile || file !== this.app.workspace.getActiveFile()) return;
     const taken = new Set(this.resolved?.assets.map((a) => a.fileName) ?? []);
-    this.coverOverride = makeCoverAsset(bytes, f.type || 'image/png', f.name || 'cover', taken);
-    this.rebuildUrls();
-    this.renderBody();
+    this.setCover(makeCoverAsset(bytes, f.type || 'image/png', f.name || 'cover', taken));
   }
 
-  private removeCover(): void {
-    this.coverOverride = null;
+  private setCover(cover: DraftAssetInput | null | undefined): void {
+    this.coverOverride = cover;
     this.rebuildUrls();
     this.renderBody();
   }
@@ -1236,24 +1554,42 @@ export class KaitoxView extends ItemView {
     await this.refresh();
   }
 
-  private async openPush(): Promise<void> {
+  hasDraftOverrides(file: TFile): boolean {
+    return this.sessions.has(file) || this.currentFile === file && (!!this.headline || !!this.edits.size || this.coverOverride !== undefined);
+  }
+
+  async openPush(channel = this.channelId): Promise<void> {
+    if (this.openingPush) return;
+    this.openingPush = true;
+    try { await this.preparePush(channel); }
+    finally { this.openingPush = false; }
+  }
+
+  private async preparePush(channel: ChannelId): Promise<void> {
     // Push what the note says now, not the last debounced parse (a just-pasted embed
     // would otherwise be missing from the draft).
+    const target = this.app.workspace.getActiveFile();
+    const sourceKey = this.rawNote?.sourceKey;
+    const switching = target !== this.currentFile;
     await this.refreshNow();
+    if (target !== this.currentFile || target !== this.app.workspace.getActiveFile() || switching || sourceKey !== this.rawNote?.sourceKey) {
+      new Notice('原稿已变化，请核对最新预览后再推送。');
+      return;
+    }
     if (!this.resolved || !this.currentFile) {
       new Notice('请先打开一篇 Markdown 笔记。');
       return;
     }
-    if (this.channelId === 'wechat') {
+    if (channel === 'wechat') {
       const file = this.currentFile;
       const note = this.getWechatNote(this.resolved);
       const layout = this.getWechatLayout();
       const cover = this.effectiveCover();
       try {
         const ready = await this.withWechatGraphics(note);
-        if (this.currentFile !== file || this.channelId !== 'wechat') return;
+        if (this.currentFile !== file || this.app.workspace.getActiveFile() !== file || this.channelId !== 'wechat' || this.resolved?.sourceKey !== note.sourceKey) return;
         new WechatModal(this.app, this.plugin, this.plugin.settings.wechatAppId,
-          file.path, ready, cover, layout).open();
+          file.path, ready, cover, layout, this.headline).open();
       } catch (error) {
         new Notice(errMsg(error), 8000);
       }
@@ -1262,12 +1598,13 @@ export class KaitoxView extends ItemView {
     new PushModal(this.app, this.plugin, {
       kind: 'x-article',
       channelLabel: 'X 文章',
-      title: this.resolved.title,
+      adjusted: this.hasDraftOverrides(this.currentFile),
+      title: this.headline?.title ?? this.resolved.title,
       body: this.resolved.body,
       assets: this.resolved.assets,
       cover: this.effectiveCover(),
-      report: this.report ?? undefined,
-      unresolved: this.resolved.unresolved,
+      report: this.report ?? checkMarkdownStyle(this.resolved.body, { assetMap: this.resolved.assetMap }),
+      unresolved: unresolvedRefs(this.resolved, this.coverOverride),
       notePath: this.currentFile.path,
       vault: this.app.vault.getName(),
     }).open();
