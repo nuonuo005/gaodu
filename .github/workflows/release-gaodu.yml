@@ -127,6 +127,11 @@ jobs:
           2. **Chrome Extension (for X Articles)**: Download and unzip \`gaodu-browser-${VERSION}.zip\`, open \`chrome://extensions\`, enable **Developer mode**, and click **Load unpacked**.
           EOF
 
+          if [ -f "releases/${VERSION}.md" ]; then
+            cat "releases/${VERSION}.md" /tmp/release-notes.md > /tmp/combined-notes.md
+            mv /tmp/combined-notes.md /tmp/release-notes.md
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               main.js \
