@@ -1,6 +1,6 @@
 {
   "name": "@kaitox/obsidian",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "X-W for Obsidian. Preview and send notes to X Articles or WeChat Official Account drafts.",
   "type": "module",
   "private": true,
@@ -8,7 +8,7 @@
     "build": "npm run build:packages --prefix ../.. && node esbuild.mjs",
     "build:only": "node esbuild.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node test/wechat-drafts.mjs"
+    "test": "node test/wechat-drafts.mjs && node test/wechat-ssh.mjs"
   },
   "dependencies": {
     "@kaitox/relay-protocol": "^0.5.3",

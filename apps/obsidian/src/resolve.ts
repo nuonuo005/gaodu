@@ -1,3 +1,4 @@
+import { codeLines } from './clean-note.js';
 /**
  * 笔记解析：把当前 Markdown 笔记（含 Obsidian ![[wikilink]] 嵌入、相对路径、
  * 远程图片、frontmatter cover）解析成「标准化正文 + 图片字节」。
@@ -59,7 +60,13 @@ export async function resolveActiveNote(app: App, file: TFile): Promise<Resolved
 
   // 1) ![[wikilink]] 嵌入
   const unresolvedEmbeds = new Set<string>();
-  let work = await replaceAsync(body, /!\[\[([^\]\n]+?)\]\]/g, async (whole, inner) => {
+  const protectedLines = codeLines(body, false);
+  let marker = '\uE000';
+  while (body.includes(marker)) marker += '\uE001';
+  const hide = (text: string) => text.replace(/!\[/g, marker);
+  const masked = body.split('\n').map((line,i) => protectedLines.has(i)
+    ? hide(line) : line.replace(/(`+)([^\n]*?)\1/g, hide)).join('\n');
+  let work = await replaceAsync(masked, /!\[\[([^\]\n]+?)\]\]/g, async (whole, inner) => {
     const { link, alias } = splitWiki(inner);
     const tfile = app.metadataCache.getFirstLinkpathDest(link, file.path);
     if (!tfile || !isMediaExt(tfile.extension)) {
@@ -104,6 +111,7 @@ export async function resolveActiveNote(app: App, file: TFile): Promise<Resolved
     }
   });
 
+  work = work.split(marker).join('![');
   // frontmatter cover: 解析封面（wikilink / 相对路径 / 远程 URL）。不进正文。
   let cover: DraftAssetInput | undefined;
   if (fmCover) {
@@ -154,7 +162,7 @@ export async function resolveCover(
  * typing stops, so the vault copy misses a just-pasted embed; prefer the open
  * editor's content and fall back to the vault copy when the note isn't open.
  */
-async function readNoteText(app: App, file: TFile): Promise<string> {
+export async function readNoteText(app: App, file: TFile): Promise<string> {
   for (const leaf of app.workspace.getLeavesOfType('markdown')) {
     if (leaf.view instanceof MarkdownView && leaf.view.file === file) return leaf.view.getViewData();
   }

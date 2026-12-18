@@ -16,7 +16,7 @@
     "sync:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs",
     "verify:obsidian-manifest": "node scripts/sync-obsidian-manifest.mjs --check",
     "typecheck": "npm run typecheck -w @kaitox/relay-protocol && npm run typecheck -w @kaitox/x-article && npm run typecheck -w @kaitox/relay && npm run typecheck -w @kaitox/cli",
-    "test": "npm test -w @kaitox/relay-protocol && npm test -w @kaitox/x-article && npm test -w @kaitox/obsidian && node test/x-upload.mjs",
+    "test": "npm test -w @kaitox/relay-protocol && npm test -w @kaitox/x-article && npm test -w @kaitox/obsidian && node test/x-upload.mjs && node test/x-format.mjs",
     "test:integration": "npm run build && node test/integration.mjs",
     "test:protocol": "npm run build && node test/relay-protocol.smoke.mjs",
     "test:all": "npm run build && npm test && node test/integration.mjs && node test/relay-protocol.smoke.mjs",

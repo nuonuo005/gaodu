@@ -1,3 +1,4 @@
+import { selectedServer, sshTransport, sshIp } from './wechat-ssh.js';
 /**
  * Kaitox Obsidian 插件入口。
  *
@@ -31,7 +32,7 @@ export default class KaitoxPlugin extends Plugin {
   settings: KaitoxSettings = DEFAULT_SETTINGS;
   private settingsWrite = Promise.resolve();
   private wechatBusy = false;
-  private wechatConnection?: { appId: string; secret: string; client: WechatClient };
+  private wechatConnection?: { route: string; appId: string; secret: string; client: WechatClient };
 
   extensionVerifiedAt?: number;
   extensionCheck?: { nonce: string; expires: number; done: () => void };
@@ -260,6 +261,7 @@ export default class KaitoxPlugin extends Plugin {
   }
 
   async queryPublicEgressIp(): Promise<{ ip: string; latencyMs: number; source: string }> {
+    if (this.settings.wechatMode === 'ssh') return sshIp(selectedServer(this.app, this.settings.wechatSshHost));
     const endpoints = [
       { name: 'ipify', url: 'https://api.ipify.org?format=json', parse: (res: { json?: any; text: string }) => String(res.json?.ip ?? '').trim() },
       { name: 'icanhazip', url: 'https://ipv4.icanhazip.com', parse: (res: { text: string }) => res.text.trim() },
@@ -294,9 +296,11 @@ export default class KaitoxPlugin extends Plugin {
     }
     const secret = this.app.secretStorage?.getSecret(this.settings.wechatSecretId)?.trim();
     if (!secret) throw new Error('请在插件设置中选择有效的 AppSecret。');
+    const server = this.settings.wechatMode === 'ssh' ? selectedServer(this.app, this.settings.wechatSshHost) : null;
+    const route = server ? JSON.stringify(server) : '';
     const existing = this.wechatConnection;
-    if (existing?.appId === appId && existing.secret === secret) return existing.client;
-    const client = new WechatClient(appId, secret, async (request) => {
+    if (existing?.route === route && existing.appId === appId && existing.secret === secret) return existing.client;
+    const client = new WechatClient(appId, secret, server ? sshTransport(server) : async (request) => {
       let timer = 0;
       try {
         const timedOut = new Promise<never>((_, reject) => {
@@ -308,7 +312,7 @@ export default class KaitoxPlugin extends Plugin {
         window.clearTimeout(timer);
       }
     });
-    this.wechatConnection = { appId, secret, client };
+    this.wechatConnection = { route, appId, secret, client };
     return client;
   }
 

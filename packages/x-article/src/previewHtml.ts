@@ -180,8 +180,8 @@ function renderSegment(seg: Segment, entities: Map<number, EntityValue>): string
 
 /** '```lang\ncode\n```' → 'code'；不是完整围栏（表格等）则原样返回。 */
 function stripCodeFence(md: string): string {
-  const m = /^```[^\n]*\n([\s\S]*?)\n?```\s*$/.exec(md.trim());
-  return m ? m[1] : md;
+  const m = /^(`{3,})[^\n]*\n([\s\S]*?)\n?\1\s*$/.exec(md.trim());
+  return m ? m[2] : md;
 }
 
 /** marked 行内 token 的宽松结构。 */

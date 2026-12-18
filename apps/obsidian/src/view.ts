@@ -29,6 +29,7 @@ import product from '../../../branding/product.json';
 import { PRODUCT_BADGE_DATA, PRODUCT_ICON_ID } from '../../../branding/mark.js';
 import { makeCoverAsset } from '@kaitox/x-article';
 import type { DraftAssetInput } from '@kaitox/relay-protocol';
+import { cleanDialog } from './clean-dialog.js';
 import { PushModal } from './pushModal.js';
 import { xArticleComposeUrl } from './settings.js';
 import { WechatModal } from './wechat-modal.js';
@@ -357,6 +358,10 @@ export class KaitoxView extends ItemView {
         void this.renderWechatFormulas(this.getWechatNote(note).body, this.renderGen).then(() => {
           if (valid()) dualPreview(this.app, this.buildArticleHtml('x'), this.buildArticleHtml('wechat'), this.coverUrl);
         });
+      }],
+      ['eraser', '清理原稿', '预览差异、清理星号和重复标点', async () => {
+        if (valid()) await cleanDialog(this.app, file, () => this.refreshNow(),
+          this.hasDraftOverrides(file) || !!this.wechatWorking || this.undo.length > 0);
       }],
       ['list-tree', '文章导航', '目录、搜索与定位', () => {
         if (this.articleHostEl) articleNavigator(this.app, this.articleHostEl, this.previewScroller());

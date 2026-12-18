@@ -182,10 +182,10 @@ class ContentStateBuilder {
       case 'blockquote':
         // 引用里通常是若干段落，每段输出一个 blockquote block。
         for (const child of token.tokens ?? []) {
-          if (child.type === 'paragraph') {
-            this.pushBlock('blockquote', this.processInline(child.tokens ?? textFallback(child)));
-          } else if (child.type === 'text') {
-            this.pushBlock('blockquote', this.processInline(child.tokens ?? textFallback(child)));
+          if (['paragraph', 'text', 'heading'].includes(child.type)) {
+            this.handleParagraph(child, 'blockquote');
+          } else if (child.type === 'list') {
+            this.handleList(child, true);
           } else {
             this.handleBlockToken(child);
           }
@@ -197,7 +197,9 @@ class ContentStateBuilder {
       case 'code': {
         // 围栏代码 / ASCII 图 → MARKDOWN 实体，data.markdown 是完整围栏串。
         const lang = (token.lang || 'plaintext').trim() || 'plaintext';
-        const fenced = '```' + lang + '\n' + (token.text ?? '') + '\n```';
+        const body = token.text ?? '';
+        const fence = '`'.repeat((body.match(/`{3,}/g) ?? []).reduce((n, run) => Math.max(n, run.length + 1), 3));
+        const fenced = fence + lang + '\n' + body + '\n' + fence;
         this.pushMarkdownEntity(fenced);
         break;
       }
@@ -227,14 +229,14 @@ class ContentStateBuilder {
    * 段落可能夹着图片。图片在 X 里是块级的，所以要把段落按图片切开：
    * 文字部分各自成 unstyled block，图片各自成 atomic MEDIA block。
    */
-  private handleParagraph(token: MdToken): void {
+  private handleParagraph(token: MdToken, type: BlockType = 'unstyled'): void {
     const inlineTokens = token.tokens ?? textFallback(token);
     const runs: MdToken[] = [];
     const flushRun = () => {
       if (runs.length === 0) return;
       const inline = this.processInline(runs);
       if (inline.text.trim().length > 0 || inline.entityRanges.length > 0) {
-        this.pushBlock('unstyled', inline);
+        this.pushBlock(type, inline);
       }
       runs.length = 0;
     };
@@ -293,13 +295,20 @@ class ContentStateBuilder {
     this.pushAtomic(key);
   }
 
-  private handleList(token: MdToken): void {
-    const ordered = !!token.ordered;
-    const type: BlockType = ordered ? 'ordered-list-item' : 'unordered-list-item';
-    for (const item of token.items ?? []) {
-      // list_item 通常包一层 text/paragraph，再包 inline tokens。
-      const inlineTokens = collectListItemInline(item);
-      this.pushBlock(type, this.processInline(inlineTokens));
+  private handleList(token: MdToken, quoted = false): void {
+    const type = token.ordered ? 'ordered-list-item' : 'unordered-list-item';
+    for (const [index, item] of (token.items ?? []).entries()) {
+      let first = true;
+      for (const child of item.tokens ?? []) {
+        if (child.type === 'list') this.handleList(child, quoted);
+        else if (['text', 'paragraph', 'heading'].includes(child.type)) {
+          const tokens = child.tokens ?? textFallback(child);
+          const prefix = quoted && first ? (token.ordered ? (index + 1) + '. ' : '• ') : '';
+          this.handleParagraph({ ...child, tokens: prefix ? [{ type:'text', text:prefix }, ...tokens] : tokens },
+            quoted ? 'blockquote' : first ? type : 'unstyled');
+          first = false;
+        } else if (child.type !== 'checkbox') this.handleBlockToken(child);
+      }
     }
   }
 
@@ -382,20 +391,6 @@ class ContentStateBuilder {
 /** 当 token 没有子 tokens 时，用它的纯文本构造一个 text 子 token。 */
 function textFallback(token: MdToken): MdToken[] {
   return [{ type: 'text', text: token.text ?? token.raw ?? '' }];
-}
-
-/** list_item → inline tokens。marked 会把内容包在 text/paragraph 里。 */
-function collectListItemInline(item: MdToken): MdToken[] {
-  const children = item.tokens ?? [];
-  const out: MdToken[] = [];
-  for (const c of children) {
-    if (c.type === 'text' || c.type === 'paragraph') {
-      if (c.tokens && c.tokens.length) out.push(...c.tokens);
-      else out.push({ type: 'text', text: c.text ?? '' });
-    }
-    // 嵌套列表 / 其它块暂不展开（保持列表项为单行）。
-  }
-  return out.length ? out : textFallback(item);
 }
 
 /** marked 会把 & < > 等转义成 HTML 实体，塞进 content_state 前要还原成原字符。 */

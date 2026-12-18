@@ -3,6 +3,8 @@ import type { DraftAssetInput } from '@kaitox/relay-protocol';
 
 const API = 'https://api.weixin.qq.com/cgi-bin/';
 
+export class TunnelError extends Error {}
+
 interface WechatRequest {
   url: string;
   method: 'GET' | 'POST';
@@ -108,7 +110,8 @@ export class WechatClient {
         body,
         contentType: body === undefined ? undefined : contentType ?? 'application/json',
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof TunnelError) throw error;
       // The original request or error may contain credentials. Never show it in the UI.
       throw new Error(`${operation}未收到微信响应，请检查网络。`);
     }

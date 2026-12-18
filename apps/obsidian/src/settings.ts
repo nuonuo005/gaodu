@@ -1,3 +1,4 @@
+import { serverPicker } from './ssh-settings.js';
 /** Kaitox 插件设置：relay 连接 + 公众号接口/IP白名单/测试 + AI 测试。原生 Obsidian 设置页。 */
 import { Notice, PluginSettingTab, SecretComponent, Setting, type App } from 'obsidian';
 import { DEFAULT_RELAY_BASE } from '@kaitox/relay-protocol';
@@ -18,6 +19,8 @@ export interface KaitoxSettings {
   relayToken: string;
   /** 推送成功后自动打开 x.com 文章编辑器（扩展会在那里接力创建草稿）。 */
   openXAfterPush: boolean;
+  wechatMode: 'direct' | 'ssh';
+  wechatSshHost: string;
   wechatAppId: string;
   wechatSecretId: string;
   wechatDrafts: Record<string, WechatDraftBinding>;
@@ -38,6 +41,8 @@ export const DEFAULT_SETTINGS: KaitoxSettings = {
   relayBase: DEFAULT_RELAY_BASE,
   relayToken: '',
   openXAfterPush: true,
+  wechatMode: 'direct',
+  wechatSshHost: '',
   wechatAppId: '',
   wechatSecretId: '',
   wechatDrafts: {},
@@ -88,8 +93,9 @@ export class KaitoxSettingTab extends PluginSettingTab {
         text: `复制 IP (${copyIp})`,
         attr: { type: 'button' },
       });
-      btn.onclick = () => {
-        void navigator.clipboard?.writeText(copyIp);
+      btn.onclick = async () => {
+        try { await navigator.clipboard.writeText(copyIp); }
+        catch { new Notice("复制失败，请手动复制出口 IP。"); return; }
         new Notice(`已复制公网出口 IP：${copyIp}`);
       };
     }
@@ -144,7 +150,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
     const mpGuide = containerEl.createDiv({ cls: 'kx-setting-guide' });
     mpGuide.createDiv({
       cls: 'kx-setting-guide-text',
-      text: '获取路径：登录微信公众平台 → 左侧「设置与开发」→「基本配置」，复制开发者 ID (AppID) 与开发者密码 (AppSecret)，并将下方查到的本机公网出口 IP 填入同一页面的「IP 白名单」。',
+      text: '获取路径：登录微信公众平台 → 左侧「设置与开发」→「基本配置」，复制开发者 ID (AppID) 与开发者密码 (AppSecret)，再根据下方连接方式，将本机或 SSH 服务器的实际出口 IP 加入「IP 白名单」。',
     });
     const mpLinks = mpGuide.createDiv({ cls: 'kx-setting-guide-links' });
     mpLinks.createEl('a', {
@@ -182,18 +188,38 @@ export class KaitoxSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
+    const settings = this.plugin.settings;
+    const mode = new Setting(containerEl).setName('公众号连接方式')
+      .setDesc('仅影响微信接口。SSH 连接失败时会停止请求，避免从本机出口发稿。');
+    const server = serverPicker(this.app,containerEl,settings.wechatSshHost,resetNetwork);
+    let revision = 0;
+    function resetNetwork() {
+      revision++;
+      server.style.display = settings.wechatMode === 'ssh' ? '' : 'none';
+      ipStatus.empty();
+      wechatStatus.empty();
+    }
+    mode.addDropdown(field => field.addOption('direct','官方直连').addOption('ssh','SSH 代理')
+      .setValue(settings.wechatMode).onChange(async value => {
+        settings.wechatMode = value === 'ssh' ? 'ssh' : 'direct';
+        resetNetwork();
+        await this.plugin.saveSettings();
+      }));
     // Public Egress IP Lookup for WeChat IP Whitelist
     const ipStatus = containerEl.createDiv({ attr: { role: 'status' } });
     new Setting(containerEl)
-      .setName('本机公网出口 IP（白名单）')
-      .setDesc('查询当前网络访问微信接口时使用的出口 IP 与延迟；若开启代理/VPN，出口 IP 会随节点变化。')
+      .setName('当前模式出口 IP（白名单参考）')
+      .setDesc('向第三方查询当前模式的公网 IP。分流可能导致结果不同，白名单以微信实际返回的 IP 为准。')
       .addButton((button) => button.setButtonText('查询出口 IP').onClick(async () => {
         button.setDisabled(true);
-        this.renderStatusBox(ipStatus, 'info', '正在查询当前网络公网出口 IP…');
+        const check = revision;
+        this.renderStatusBox(ipStatus, 'info', '正在查询当前模式的公网出口 IP…');
         try {
           const { ip, latencyMs, source } = await this.plugin.queryPublicEgressIp();
+          if (check !== revision) return;
           this.renderStatusBox(ipStatus, 'ok', `当前公网出口 IP：${ip}（耗时 ${latencyMs} ms · ${source}）`, ip);
         } catch (error) {
+          if (check !== revision) return;
           this.renderStatusBox(ipStatus, 'err', error instanceof Error ? error.message : '查询公网出口 IP 失败。');
         } finally {
           button.setDisabled(false);
@@ -208,17 +234,20 @@ export class KaitoxSettingTab extends PluginSettingTab {
       .setDesc('真实校验 AppID、AppSecret、IP 白名单及草稿箱权限，并返回接口延迟。')
       .addButton((button) => button.setButtonText('测试连接').setCta().onClick(async () => {
         button.setDisabled(true);
+        const check = revision;
         this.renderStatusBox(wechatStatus, 'info', '正在连接微信公众平台接口…');
         const start = Date.now();
         try {
           const count = await this.plugin.makeWechatClient().draftCount();
           const ms = Date.now() - start;
           const msg = `✓ 公众号连接成功（${ms} ms）· 草稿箱权限正常，当前共有 ${count} 篇草稿。`;
+          if (check !== revision) return;
           this.renderStatusBox(wechatStatus, 'ok', msg);
           new Notice(msg);
         } catch (error) {
           const msg = error instanceof Error ? error.message : '检查公众号连接失败。';
           const rejectedIp = error instanceof WechatApiError ? error.rejectedIp : undefined;
+          if (check !== revision) return;
           this.renderStatusBox(wechatStatus, 'err', `✕ ${msg}`, rejectedIp);
           new Notice(msg, 8000);
         } finally {
@@ -226,6 +255,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
         }
       }));
     containerEl.appendChild(wechatStatus);
+    resetNetwork();
 
     new Setting(containerEl).setName('公众号 AI').setHeading();
     new Setting(containerEl)

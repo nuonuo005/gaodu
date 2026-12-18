@@ -41,7 +41,7 @@ export interface XFormatGuide {
 export const X_ARTICLE_FORMAT_GUIDE: XFormatGuide = {
   unsupported: [
     { name: '裸 HTML 块 / <video> 标签', syntax: '<div> / <span> / <video>', behavior: '会被整段丢弃（视频需改用 ![](clip.mp4) 图片语法）' },
-    { name: '多级嵌套列表', syntax: '二级/三级缩进子列表', behavior: '子列表会被静默丢弃（可一键拍平为一级列表）' },
+    { name: '多级嵌套列表', syntax: '二级/三级缩进子列表', behavior: '保留子项内容，按一级列表输出' },
     { name: 'LaTeX 数学公式', syntax: '$E=mc^2$ / $$...$$', behavior: 'X 不会渲染公式，会原样显示 $ 源码（不像公众号会自动转图）' },
     { name: 'Obsidian Callout 提示块', syntax: '> [!TIP] / > [!WARNING]', behavior: '不会渲染为彩色提示框，[!TIP] 会原样露在文字前（可一键清理）' },
     { name: '高亮标记与笔记双链', syntax: '==高亮== / [[笔记名]]', behavior: '等号和方括号会原样显示在正文中（可一键转为粗体/纯文本）' },
@@ -58,7 +58,8 @@ export const X_ARTICLE_FORMAT_GUIDE: XFormatGuide = {
   supported: [
     { name: '主标题与两级正文标题', syntax: '# 主标题 / ## / ###', behavior: '第一个 # 作文章主标题，## 作 Heading，### 作 SubHeading' },
     { name: '基础行内强调与链接', syntax: '**粗体** *斜体* ~~删除~~ [链接](url)', behavior: '原生完整支持' },
-    { name: '引用、一级列表与分割线', syntax: '> 引用 / - / 1. / ---', behavior: '原生完整支持' },
+    { name: '段落引用', syntax: '> 引用（多段用单独一行 > 分开）', behavior: '保留强调和链接。引用中的图片、代码框单独成块，嵌套引用合并为一层' },
+    { name: '一级列表与分割线', syntax: '- / 1. / ---', behavior: '按列表和分割线输出' },
     { name: '本地图片、GIF、视频与 Mermaid', syntax: '![](a.png) / ![](v.mp4) / ```mermaid', behavior: '大图自动压至 ≤5MB，GIF ≤15MB，非 MP4/MOV 视频由 relay 自动转码，Mermaid 自动转图' },
     { name: '内嵌推文卡片', syntax: '独占一行的 x.com/.../status/... 链接', behavior: '自动变成原生引用推文卡片' },
   ],
@@ -218,7 +219,7 @@ export function checkMarkdownStyle(markdown: string, opts: StyleCheckOptions = {
           issues.push({
             rule: 'nested-list',
             severity: 'warning',
-            message: '嵌套列表的子项会被静默丢弃（转换器只保留一级列表项）。',
+            message: '多级列表会展开显示，子项文字保留，缩进层级会变化。',
             suggestion: '把列表拍平成一级，或使用「自动兼容转换并推送」。',
             line,
             excerpt: excerpt(t.raw),
@@ -516,21 +517,21 @@ export function sanitizeForXArticle(markdown: string, opts: SanitizeXOptions = {
           const kind = CALLOUT_LABELS[cm[1].toUpperCase()] ?? cm[1].toUpperCase();
           const title = cm[2].trim();
           const headingLine = title ? `> **${kind}：${cleanInline(title)}**` : `> **${kind}**`;
-          const rest = (cm[3] ?? '').trim();
+          const rest = cm[3] ?? '';
           const bodyLines = rest
-            ? rest.split('\n').map((l) => `> ${cleanInline(l.replace(/^>\s?/, ''))}`).join('\n')
+            ? rest.split('\n').map(l => '> ' + (/(?:`|~~~)/.test(rest) ? l : cleanInline(l))).join('\n')
             : '';
           out += (bodyLines ? `${headingLine}\n${bodyLines}` : headingLine) + '\n\n';
         } else {
-          out += cleanInline(t.raw ?? '');
+          out += /(?:`|~~~)/.test(t.raw ?? '') ? t.raw : cleanInline(t.raw ?? '');
         }
         break;
       }
       case 'list':
-        if (hasNestedList(t) || hasTaskItem(t)) {
+        if ((hasNestedList(t) || hasTaskItem(t)) && !/^(?:[ \t]*(?:[-*+]|\d+[.)])\s+)?[ \t]*(?:>|~~~|```)|^ {4,}\S/m.test(t.raw ?? '')) {
           out += cleanInline(flattenList(t)) + '\n\n';
         } else {
-          out += cleanInline(t.raw ?? '');
+          out += /(?:`|~~~)/.test(t.raw ?? '') ? t.raw : cleanInline(t.raw ?? '');
         }
         break;
       case 'table': {
@@ -538,15 +539,15 @@ export function sanitizeForXArticle(markdown: string, opts: SanitizeXOptions = {
         if (convertAllTables || (convertWideTables && cols >= 4)) {
           out += cleanInline(tableToBulletList(t)) + '\n\n';
         } else {
-          out += cleanInline(t.raw ?? '');
+          out += /(?:`|~~~)/.test(t.raw ?? '') ? t.raw : cleanInline(t.raw ?? '');
         }
         break;
       }
       default:
-        out += cleanInline(t.raw ?? '');
+        out += (t.raw ?? '').split(/(`+[^\n]*?`+)/g).map((v,i) => i % 2 ? v : cleanInline(v)).join('');
     }
   }
-  return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  return out.endsWith('\n') ? out : out + '\n';
 }
 
 // ---------------------------------------------------------------------------
