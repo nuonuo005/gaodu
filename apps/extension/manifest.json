@@ -2,14 +2,14 @@
   "manifest_version": 3,
   "name": "稿渡",
   "short_name": "X-W",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "X-W previews and sends Markdown drafts to X Articles via the local relay.",
   "homepage_url": "https://github.com/nuonuo005/-",
   "permissions": ["storage", "alarms", "activeTab", "scripting"],
   "host_permissions": [
-    "*://x.com/*",
-    "*://upload.x.com/*",
-    "*://twitter.com/*",
+    "https://x.com/*",
+    "https://upload.x.com/*",
+    "https://twitter.com/*",
     "http://127.0.0.1:8765/*",
     "http://localhost:8765/*"
   ],

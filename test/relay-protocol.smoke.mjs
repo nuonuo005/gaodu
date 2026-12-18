@@ -35,6 +35,19 @@ try {
   // 第三方集成方式：client 以自己的 kind 为作用域（走 /my-feature/drafts），relay 零改动。
   const client = new HttpRelayClient(BASE, { kind: 'my-feature' });
 
+  for (const base of ['http://relay.example.org','https://user@relay.example.org','https://relay.example.org/?key=test']) {
+    let blocked = false;
+    try { new HttpRelayClient(base); } catch { blocked = true; }
+    check('拒绝不安全的中继地址', blocked);
+  }
+  const secureClient = new HttpRelayClient('https://relay.example.org', {
+    fetchImpl: async (_url, init) => {
+      check('中继不跟随重定向且不携带浏览器凭据', init.redirect === 'error' && init.credentials === 'omit');
+      return new Response('{}');
+    },
+  });
+  await secureClient.health();
+
   // base64 round-trip (both directions of the wire encoding).
   const back = base64ToBytes(bytesToBase64(bytes));
   check('base64 round-trip', back.length === bytes.length && back.every((b, i) => b === bytes[i]));

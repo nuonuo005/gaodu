@@ -68,6 +68,7 @@ function SettingsPanelApp({ state, onClose }: { state: PanelState; onClose: () =
         </div>
       </div>
 
+      <button type="button" onClick={() => void chrome.runtime.sendMessage({type:'gaodu-open-options'})}>管理本机中继 Token</button>
       <p className="kx-set-section">X 设置</p>
       <div className="kx-set-card">
         <div className="kx-set-row kx-set-row-toggle">

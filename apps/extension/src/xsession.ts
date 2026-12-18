@@ -1,3 +1,4 @@
+import { localToken } from './relay-token.js';
 /** x.com 会话 / relay 连接 / queryId 解析。 */
 import { HttpRelayClient } from '@kaitox/relay-protocol';
 import {
@@ -12,7 +13,6 @@ export interface Settings {
   relayBase: string;
   queryId: string;
   coverQueryId: string;
-  token?: string;
   /** 是否在 X 文章草稿页显示「上传草稿」按钮（设置页开关，默认开）。 */
   showUploadButton: boolean;
   /** 是否消费自动上传跳转 URL。默认开；只有带一次性参数的 URL 会触发。 */
@@ -27,7 +27,6 @@ export async function getSettings(): Promise<Settings> {
       'relayBase',
       'queryId',
       'coverQueryId',
-      'relayToken',
       'showUploadButton',
       'autoUploadAfterOpen',
     ]);
@@ -39,7 +38,6 @@ export async function getSettings(): Promise<Settings> {
     // queryId 解析顺序：用户覆盖 → 内置常量（运行时抓取见 P5）。
     queryId: stored.queryId || ARTICLE_DRAFT_CREATE_QUERY_ID,
     coverQueryId: stored.coverQueryId || ARTICLE_UPDATE_COVER_MEDIA_QUERY_ID,
-    token: stored.relayToken || undefined,
     showUploadButton: stored.showUploadButton !== false,
     autoUploadAfterOpen: stored.autoUploadAfterOpen !== false,
   };
@@ -52,6 +50,7 @@ export function readCt0(): string {
 }
 
 export async function getRelayClient(): Promise<HttpRelayClient> {
-  const { relayBase, token } = await getSettings();
+  const { relayBase } = await getSettings();
+  const token = await localToken(relayBase);
   return new HttpRelayClient(relayBase, { token, fetchImpl: window.fetch.bind(window) });
 }

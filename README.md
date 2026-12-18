@@ -99,7 +99,9 @@ Gaodu (X-W) only makes network requests when you explicitly trigger the correspo
 
 - **WeChat Official Account API (`api.weixin.qq.com`)**: Called only when you test your WeChat connection, browse materials, upload images, or push a draft using your own AppID/AppSecret.
 - **OpenAI-Compatible AI API (user-configured endpoint)**: Called only when you run **AI Review**, **AI Polish**, **AI Layout**, or test your AI connection using your own API key.
-- **Public Egress IP Lookup (`api.ipify.org` / fallback IP endpoints)**: Called only when you click **Check Public IP** in settings to help configure WeChat's IP whitelist.
+- **Public Egress IP Lookup (`api.ipify.org` / fallback IP endpoints)**: Called when you click **Check Public IP** or test SSH in settings to help configure WeChat's IP whitelist.
+- **Optional SSH mode**: For WeChat and SSH exit IP tests, the desktop plugin launches the system OpenSSH client with separate arguments and no command shell. It checks a selected key path with file metadata only. OpenSSH handles authentication. The plugin stores the path locally, not private key contents. [Setup guide](docs/wechat-ssh.zh-CN.md).
+- **Clipboard**: Copy actions write the selected output (such as a title, article or IP address). The plugin does not read clipboard contents.
 - **Local Relay (`http://127.0.0.1:8765`)**: Localhost-only bridge used when sending drafts to the Chrome extension for X Articles.
 
 ---

@@ -93,6 +93,12 @@ npm run relay
 
 ---
 
+## 桌面端权限说明
+
+- 公众号默认直连。选用 SSH 代理发起微信请求或测试 SSH 时，稿渡调用系统 OpenSSH 建立转发通道，不通过命令行解释器执行输入。出口查询会访问 ipify 等第三方服务。
+- 指定私钥后，稿渡通过文件元数据检查路径是否指向文件，私钥由 OpenSSH 用于认证。稿渡在本机保存路径，不保存私钥内容。[配置指南](docs/wechat-ssh.zh-CN.md)
+- 点击复制时，稿渡将标题、正文或出口 IP 等内容写入剪贴板，未使用剪贴板读取接口。
+
 ## 更多文档与致谢
 
 [预览检查清单](docs/preview-review.md) · [排版与滚动联动](docs/wechat-layout.zh-CN.md) · [项目来源与致谢](ATTRIBUTION.md) · [MIT 许可](LICENSE)

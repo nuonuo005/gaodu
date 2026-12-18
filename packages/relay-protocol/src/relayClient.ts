@@ -125,6 +125,21 @@ export class RelayHttpError extends Error {
 export const DEFAULT_RELAY_PORT = 8765;
 export const DEFAULT_RELAY_BASE = `http://127.0.0.1:${DEFAULT_RELAY_PORT}`;
 
+// Relay requests may carry full drafts, attachments and an authentication token.
+export function normalizeRelayBase(value: string): string {
+  let url: URL;
+  try { url = new URL(value); }
+  catch { throw new Error('请填写完整的中继地址。'); }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
+    throw new Error('本机以外的中继必须使用 HTTPS。');
+  }
+  if (url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
+    throw new Error('中继地址不能包含凭据、查询参数或片段。');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
 /** 基于 fetch 的 RelayClient 实现，Node 与浏览器通用。 */
 export class HttpRelayClient implements RelayClient {
   private readonly base: string;
@@ -135,11 +150,11 @@ export class HttpRelayClient implements RelayClient {
   private readonly now: () => string;
 
   constructor(baseUrl: string = DEFAULT_RELAY_BASE, opts: HttpRelayClientOptions = {}) {
-    this.base = baseUrl.replace(/\/+$/, '');
+    this.base = normalizeRelayBase(baseUrl);
     this.kind = opts.kind ?? DEFAULT_DRAFT_KIND;
     const f = opts.fetchImpl ?? (globalThis as any).fetch;
     if (!f) throw new Error('没有可用的 fetch，请通过 opts.fetchImpl 注入。');
-    this.fetchImpl = f;
+    this.fetchImpl = (url, init) => f(url, { ...init, redirect: 'error', credentials: 'omit' });
     this.token = opts.token;
     this.makeId = opts.makeId ?? (() => (globalThis as any).crypto.randomUUID());
     this.now = opts.now ?? (() => new Date().toISOString());

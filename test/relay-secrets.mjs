@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+const {outputFiles} = await build({stdin:{contents:`
+export * from './apps/extension/src/relay-token.ts';
+export * from './apps/obsidian/src/relay-secret.ts';`,resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
+const {localToken,saveLocalToken,migrateRelayToken} = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const data = {relayToken:'fixture'};
+assert.throws(()=>migrateRelayToken(data,{setSecret(){},getSecret(){return null}}));
+assert.equal(data.relayToken,'fixture');
+const store = new Map();
+migrateRelayToken(data,{setSecret:(id,v)=>store.set(id,v),getSecret:id=>store.get(id)});
+assert.equal(store.get(data.relaySecretId),'fixture');
+assert.ok(!('relayToken' in data));
+const local={};
+const base='http://127.0.0.1:8765';
+globalThis.chrome={storage:{local:{get:async()=>local,set:async v=>Object.assign(local,v)},sync:{get:async()=>({relayBase:base,relayToken:'fixture'})}}};
+assert.equal(await localToken(base),'fixture');
+assert.equal(await localToken('https://example.org'),undefined);
+await saveLocalToken(base,'');
+assert.equal(await localToken(base),undefined);
+console.log('Relay credentials migration and address isolation passed');

@@ -35,6 +35,7 @@ export {
   RelayHttpError,
   DEFAULT_RELAY_PORT,
   DEFAULT_RELAY_BASE,
+  normalizeRelayBase,
 } from './relayClient.js';
 export {
   validatePostDraftWireBody,

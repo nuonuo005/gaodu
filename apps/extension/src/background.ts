@@ -27,7 +27,7 @@ chrome.action.onClicked.addListener((tab) => {
 async function updateBadge(): Promise<void> {
   try {
     // kind 命名空间路由：服务端只回 x-article 草稿，无需客户端过滤 kind。
-    const res = await fetch(`${DEFAULT_RELAY_BASE}/x-article/drafts`);
+    const res = await fetch(`${DEFAULT_RELAY_BASE}/x-article/drafts`, {redirect: 'error', credentials: 'omit'});
     if (!res.ok) throw new Error(String(res.status));
     const items: Array<{ status?: string }> = await res.json();
     const n = items.filter((d) => d.status !== 'done').length;
@@ -52,4 +52,8 @@ chrome.runtime.onStartup.addListener(() => {
 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'kaitox-poll') void updateBadge();
+});
+
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id === chrome.runtime.id && message?.type === 'gaodu-open-options') void chrome.runtime.openOptionsPage();
 });

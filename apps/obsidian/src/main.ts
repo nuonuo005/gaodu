@@ -1,3 +1,4 @@
+import { migrateRelayToken } from './relay-secret.js';
 import { selectedServer, sshTransport, sshIp } from './wechat-ssh.js';
 /**
  * Kaitox Obsidian 插件入口。
@@ -7,7 +8,7 @@ import { selectedServer, sshTransport, sshIp } from './wechat-ssh.js';
  * Chrome 扩展在已登录的 x.com 会话里接力完成。
  */
 import { Plugin, Notice, WorkspaceLeaf, requestUrl, addIcon, removeIcon } from 'obsidian';
-import { HttpRelayClient } from '@kaitox/relay-protocol';
+import { HttpRelayClient, normalizeRelayBase } from '@kaitox/relay-protocol';
 import { checkMarkdownStyle } from '@kaitox/x-article';
 import { KaitoxView, VIEW_TYPE_KAITOX } from './view.js';
 import { PushModal } from './pushModal.js';
@@ -87,6 +88,10 @@ export default class KaitoxPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const data = await this.loadData();
+    if (data && typeof data.relayToken === 'string') {
+      migrateRelayToken(data, this.app.secretStorage);
+      await this.saveData(data);
+    }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
     this.settings.studioIntroduced ??= !!data;
     this.settings.wechatDrafts = { ...this.settings.wechatDrafts };
@@ -442,14 +447,14 @@ export default class KaitoxPlugin extends Plugin {
     };
     return new HttpRelayClient(this.settings.relayBase, {
       fetchImpl: relayFetch as any,
-      token: this.settings.relayToken || undefined,
+      token: this.settings.relaySecretId ? this.app.secretStorage.getSecret(this.settings.relaySecretId)?.trim() || undefined : undefined,
     });
   }
 
   /** relay 是否在跑：GET /health（走 requestUrl 绕过 CORS，health 不需要 token）。 */
   async isRelayUp(): Promise<boolean> {
     try {
-      const base = this.settings.relayBase.replace(/\/+$/, '');
+      const base = normalizeRelayBase(this.settings.relayBase);
       const res = await requestUrl({ url: `${base}/health`, method: 'GET', throw: false });
       return res.status === 200 && res.json?.ok === true;
     } catch {

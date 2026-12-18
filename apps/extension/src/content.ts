@@ -94,9 +94,11 @@ if (check && isArticlesPage() && !location.search) {
   const link = document.createElement('a');
   link.href = 'obsidian://gaodu-check?nonce=' + check[1];
   link.textContent = '稿渡扩展已加载 · 返回稿渡确认 ↗';
-  link.style.cssText = 'position:fixed;top:22px;right:22px;z-index:2147483647;padding:14px 20px;background:#08684f;color:white;border-radius:12px;font:600 14px system-ui;text-decoration:none;box-shadow:0 8px 30px #0003';
+  const style = document.createElement('style');
+  link.className = 'gd-check';
+  style.textContent = '.gd-check {position:fixed;top:22px;right:22px;z-index:2147483647;padding:14px 20px;background:#08684f;color:white;border-radius:12px;font:600 14px system-ui;text-decoration:none;box-shadow:0 8px 30px #0003}';
   link.onclick = () => window.setTimeout(() => host.remove(), 500);
-  shadow.append(link);
+  shadow.append(style, link);
   document.body.append(host);
   window.setTimeout(() => host.remove(), 120000);
 }

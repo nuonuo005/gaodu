@@ -32,12 +32,13 @@ Then load `apps/extension/dist/` unpacked as above.
 
 ## Settings
 
+Relay tokens are managed on the extension options page and stored in chrome.storage.local for the selected relay. Upgrade each device before clearing any legacy synced copy.
+
 The toolbar popup and in-page settings panel write to `chrome.storage.sync` with these keys and defaults:
 
 | Key | Default | Purpose |
 |---|---|---|
 | `relayBase` | `http://127.0.0.1:8765` | Base URL of the local Kaitox relay. |
-| `relayToken` | unset | If your relay enforces a token (`~/.kaitox/config.json`), set the same value; sent as the `x-kaitox-token` header. |
 | `showUploadButton` | `true` | Show the Kaitox upload button on the X Articles page. |
 | `autoUploadAfterOpen` | `true` | Enable the `跳转到页面立即自动上传` flow. Only URLs with `kaitoxAutoUpload=1&kaitoxDraftId=<id>` auto-start. |
 | `queryId` | built-in constant | Override for the `ArticleEntityDraftCreate` GraphQL queryId. X rotates these — when draft creation starts failing, set a fresh one here. |

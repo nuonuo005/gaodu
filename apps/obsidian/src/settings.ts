@@ -16,7 +16,7 @@ export interface KaitoxSettings {
   studioIntroduced?: boolean;
   draftEvents?: import('./studio-status.js').DraftEvent[];
   relayBase: string;
-  relayToken: string;
+  relaySecretId: string;
   /** 推送成功后自动打开 x.com 文章编辑器（扩展会在那里接力创建草稿）。 */
   openXAfterPush: boolean;
   wechatMode: 'direct' | 'ssh';
@@ -39,7 +39,7 @@ export interface KaitoxSettings {
 
 export const DEFAULT_SETTINGS: KaitoxSettings = {
   relayBase: DEFAULT_RELAY_BASE,
-  relayToken: '',
+  relaySecretId: '',
   openXAfterPush: true,
   wechatMode: 'direct',
   wechatSshHost: '',
@@ -109,6 +109,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName('连接').setHeading();
 
+    let relaySecret: SecretComponent | undefined;
     new Setting(containerEl)
       .setName('relay 地址')
       .setDesc(`本地发布中继的地址，一般是 ${DEFAULT_RELAY_BASE}`)
@@ -117,20 +118,25 @@ export class KaitoxSettingTab extends PluginSettingTab {
           .setPlaceholder(DEFAULT_RELAY_BASE)
           .setValue(this.plugin.settings.relayBase)
           .onChange(async (v) => {
+            if (this.plugin.settings.relaySecretId) {
+              this.plugin.settings.relaySecretId = '';
+              relaySecret?.setValue('');
+            }
             this.plugin.settings.relayBase = v.trim() || DEFAULT_SETTINGS.relayBase;
             await this.plugin.saveSettings();
           }),
       );
 
-    new Setting(containerEl)
-      .setName('relay token（可选）')
-      .setDesc('如果你给 relay 配了 token，这里填一样的。')
-      .addText((t) =>
-        t.setValue(this.plugin.settings.relayToken).onChange(async (v) => {
-          this.plugin.settings.relayToken = v.trim();
-          await this.plugin.saveSettings();
-        }),
-      );
+    if (this.app.secretStorage && SecretComponent) {
+      new Setting(containerEl).setName('中继 Token（可选）')
+        .setDesc('仅在中继开启认证时选择对应密钥。更换中继地址后请重新选择。')
+        .addComponent(el => relaySecret = new SecretComponent(this.app, el)
+          .setValue(this.plugin.settings.relaySecretId)
+          .onChange(async id => {
+            this.plugin.settings.relaySecretId = id ?? '';
+            await this.plugin.saveSettings();
+          }));
+    }
 
     new Setting(containerEl).setName('推送').setHeading();
 
@@ -184,7 +190,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
       .addComponent((el) => new SecretComponent(this.app, el)
         .setValue(this.plugin.settings.wechatSecretId)
         .onChange(async (key) => {
-          this.plugin.settings.wechatSecretId = key;
+          this.plugin.settings.wechatSecretId = key ?? '';
           await this.plugin.saveSettings();
         }));
 
@@ -282,7 +288,7 @@ export class KaitoxSettingTab extends PluginSettingTab {
       .addComponent((el) => new SecretComponent(this.app, el)
         .setValue(this.plugin.settings.wechatAiKeyId)
         .onChange(async (key) => {
-          this.plugin.settings.wechatAiKeyId = key;
+          this.plugin.settings.wechatAiKeyId = key ?? '';
           await this.plugin.saveSettings();
         }));
 

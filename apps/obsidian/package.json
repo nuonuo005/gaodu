@@ -1,6 +1,6 @@
 {
   "name": "@kaitox/obsidian",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "X-W for Obsidian. Preview and send notes to X Articles or WeChat Official Account drafts.",
   "type": "module",
   "private": true,
@@ -17,6 +17,6 @@
     "mathjax-full": "3.2.2"
   },
   "devDependencies": {
-    "obsidian": "^1.4.11"
+    "obsidian": "^1.16.0"
   }
 }
